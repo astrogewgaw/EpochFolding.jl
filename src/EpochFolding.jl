@@ -21,6 +21,14 @@ frac(x) = x - trunc(x)
 cyclic(ϕ) = (ϕ < 0) ? 1 + frac(ϕ) : frac(ϕ)
 
 """
+    phase(t, f₀, fd, fdd, ϕ₀)
+
+The pulse phase `ϕ₀ + f₀ t + fd t² + fdd t³`, evaluated in Horner form. Note that
+`fd` and `fdd` here are already divided by 2 and 6.
+"""
+phase(t, f₀, fd, fdd, ϕ₀) = t * (t * (t * fdd + fd) + f₀) + ϕ₀
+
+"""
     sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
 
 Adds a data sample of size x and phase duration Δϕ to the buffer
@@ -192,11 +200,11 @@ function fold!(
         stats.σ² *= (stats.N - 1.0)
     end
 
-    ϕ = t₀ * (t₀ * (t₀ * fdd + fd) + f₀) + ϕ₀
+    ϕ = phase(t₀, f₀, fd, fdd, ϕ₀)
     ϕlow = cyclic(ϕ)
     for (k, i) ∈ enumerate(eachindex(X))
         tnext = t₀ + k * δt
-        ϕnext = tnext * (tnext * (tnext * fdd + fd) + f₀) + ϕ₀
+        ϕnext = phase(tnext, f₀, fd, fdd, ϕ₀)
         Δϕ = ϕnext - ϕ
         # As in PRESTO, the bin routines work in double precision.
         if standard
