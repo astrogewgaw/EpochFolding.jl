@@ -36,7 +36,7 @@ This package implements **epoch folding** in pure Julia. Epoch folding is a tech
   \end{cases}
 $$
 
-While the approach described above is the most common way to fold radio data, some software packages like [**`PRESTO`**][presto] use a slightly different approach: they assume that each sample is finite in duration and "drizzle" it over the appropriate pulse phase bins. Both approaches are implemented in this package; in fact, the code for both approaches is almost directly inspired from the code in `PRESTO`, with the occasional change made for Julia. Like `PRESTO`, this code also calculates and returns the statistics associated with the folded profile, including the $\chi^{2}$ statistic ([**Leahy et al. 1983**](https://ui.adsabs.harvard.edu/abs/1983ApJ...272..256L/abstract)).
+While the approach described above is the most common way to fold radio data, some software packages like [**`PRESTO`**][presto] use a slightly different approach: they assume that each sample is finite in duration and "drizzle" it over the appropriate pulse phase bins. Both approaches are implemented in this package; in fact, the code for both approaches is almost directly inspired from the code in `PRESTO`, with the occasional change made for Julia. Like `PRESTO`, this code also calculates and returns the statistics associated with the folded profile, including the $\chi^{2}$ statistic ([**Leahy et al. 1983**](https://ui.adsabs.harvard.edu/abs/1983ApJ...272..256L/abstract)). Note that only the basic folding mode of `PRESTO`'s `fold()` is supported: binary delays and on/off pairs (i.e., `flags = 0`) are not implemented.
 
 Here is an example of using `EpochFolding.jl` to fold data for the pulsar B1929+10:
 

@@ -83,7 +83,43 @@ since the start of the data. Possible fix: compute the phase polynomial in
 `Double64` (DoubleFloats.jl) or `BigFloat`, or evaluate `Δϕ` analytically:
 `Δϕ = δt·(f₀ + fd·(t+tn) + fdd·(t²+t·tn+tn²))`.
 
+**Status: fixed.** `fold!` now keeps `t`, `ϕ`, `Δϕ` and `ϕlow` in `Double64`
+(DoubleFloats.jl, a new dependency), mirroring PRESTO's `long double`
+variables. As in PRESTO, `sprinkle` and `delta` still receive `Float64` values.
+
+Verification on an MSP-like case: 2×10⁶ samples, `δt = 64 µs`, `t₀ = 5000 s`,
+`f₀ = 641.928233 Hz`, `fd = −4.3e−15`, about 3.3×10⁶ turns. Each version was
+compared against the same code run with 256-bit `BigFloat` phases:
+
+| | end phase (abs.) | drizzle profile (max rel.) | delta profile |
+|---|---|---|---|
+| old `Float64` | 2.8e−10 | 5.8e−11 | exact |
+| PRESTO (`long double`) | 1.2e−14 | 4.6e−11 | exact |
+| new `Double64` | exact | exact | exact |
+
+`Double64` is more precise than `long double`, so the port no longer agrees
+with PRESTO bit for bit at large phases. In drizzle mode, the remaining
+difference of about 4e−11 is PRESTO's own rounding error. In the small
+comparison case (`f₀ = 13.37 Hz`), the agreement is still about 1e−12.
+
+The cost is speed: on the MSP case, `fold` takes about 0.22 s instead of
+0.065 s (about 3.4× slower).
+
 ## 3. Minor / robustness notes (not deviations in normal use)
+
+**Status: fixed**, as described under "Suggested fixes" below. For indexing,
+the `enumerate` approach was chosen, so offset arrays are supported rather than
+rejected. Verified that:
+
+- `OffsetVector` inputs and profiles give the same profile, χ² and phase as
+  plain vectors.
+- A `Float32` profile works.
+- An `Int` profile is rejected with a `MethodError`.
+- A negative phase in delta mode now folds correctly (the old code threw a
+  `BoundsError`).
+- The module's `isone` is now `Base.isone`.
+- The README and the `fold!` docstring state that only `flags = 0` is
+  supported.
 
 - **`delta` with a negative phase.** Julia's `%` keeps the sign of the dividend,
   like C's. If `ϕlow + Δϕ/2 < 0`, the index becomes ≤ 0. Julia then throws a
