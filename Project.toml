@@ -1,7 +1,11 @@
 name = "EpochFolding"
-version = "0.0.1"
 uuid = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
+version = "0.0.1"
 authors = ["Ujjwal Panda <ujjwalpanda97@gmail.com>"]
 
+[deps]
+DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
+
 [compat]
+DoubleFloats = "1"
 julia = "1.9"
