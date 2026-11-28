@@ -423,4 +423,6 @@ function tlsmfold(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0; λ=1
     tlsmprofile(state; λ), ϕnext
 end
 
+include("statistics.jl")
+
 end
