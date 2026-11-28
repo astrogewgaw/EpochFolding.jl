@@ -44,6 +44,23 @@ $$c = g \left(\frac{W^{T} W}{n _{\mathrm{rot}}} + \lambda I\right)^{-1} W^{T} x,
 
 where $n _{\mathrm{rot}}$ is the number of turns folded, and the gain $g$ keeps the profile on the same scale as $W^{T} x$, the ordinary drizzled fold. Ordinary folding smears the profile by the width of a sample; this undoes that smearing. It helps most when a sample spans about one profile bin or more, as for millisecond pulsars with coarse sampling. Use `tlsmfold` for a single call, or `tlsm!` and `tlsmprofile` to fold in pieces or in sub-integrations. `λ = 1` is `PulsarX`'s choice. A smaller value gives a sharper but noisier profile. The implementation is tested against `PulsarX`'s `psrfold_tim --render`.
 
+The package also computes the **statistics** of folded profiles and event phases, as described by [**Bachetti et al. (2021)**](https://iopscience.iop.org/article/10.3847/1538-4357/abda4a). These came from [**`PulsarSearch.jl`**][pulsarsearch] (Matteo Bachetti and contributors), which has been merged into this package.
+
+- **prepfold's significance.**
+  - `foldsigma` gives the reduced $\chi^{2}$, the probability that noise produces it, and the equivalent Gaussian significance, computed exactly as `prepfold` does for its `.bestprof` files.
+  - Drizzling correlates neighbouring profile bins, so the $\chi^{2}$ has fewer degrees of freedom than $N _{\mathrm{bin}} - 1$. As in `prepfold`, `dofcorr` and `dofeff` correct for this (Bachetti et al. 2021, Appendix E).
+  - `combine` sums sub-integrations and their statistics.
+  - `offpulseredchi` estimates the off-pulse reduced $\chi^{2}$ (`prepfold -fixchi`).
+  - `chi2logp`, `chi2sigma` and `equivsigma` are ports of `PRESTO`'s routines for the far tails of these distributions.
+- **The $Z^{2} _{n}$ statistic and the H-test.**
+  - `zn` and `htest` work on event phases.
+  - `znbinned` and `htestbinned` work on binned profiles. Use Poisson weights for counts, or Gaussian weights, from the expected noise variance, for folded radio data.
+  - `znsearch` runs a $Z^{2} _{n}$ search over trial frequencies.
+  - `znprob`, `zndetlevel` and `hprob` give probabilities and detection levels.
+- **Multiple trials.** `multitrialp` and `singletrialp` convert between single-trial and multi-trial probabilities.
+
+These are tested against `PRESTO` 6.3.3: `prepfold` and its Python package.
+
 Here is an example of using `EpochFolding.jl` to fold data for the pulsar B1929+10:
 
 ![B1929+10, folded via EpochFolding.jl](./assets/example.png)
@@ -61,6 +78,7 @@ in the Julia REPL.
 [gitmoji]: https://gitmoji.dev
 [presto]: https://github.com/scottransom/presto
 [pulsarx]: https://github.com/ypmen/PulsarX
+[pulsarsearch]: https://github.com/JuliaAstro/PulsarSearch.jl
 [stars]: https://img.shields.io/github/stars/astrogewgaw/EpochFolding.jl?style=for-the-badge
 [gitmoji_badge]: https://img.shields.io/badge/gitmoji-%20😜%20😍-FFDD67.svg?style=for-the-badge
 [license]: https://img.shields.io/github/license/astrogewgaw/EpochFolding.jl?style=for-the-badge

@@ -1,7 +1,7 @@
 name = "EpochFolding"
 uuid = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
-version = "0.0.1"
-authors = ["Ujjwal Panda <ujjwalpanda97@gmail.com>"]
+version = "0.1.0"
+authors = ["Ujjwal Panda <ujjwalpanda97@gmail.com>", "Matteo Bachetti <matteo@matteobachetti.it>"]
 
 [deps]
 DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
