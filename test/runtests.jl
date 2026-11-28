@@ -1,7 +1,13 @@
 using EpochFolding
 using EpochFolding: FoldState, FoldStatistics, fold, fold!
 using EpochFolding: TLSMState, reset!, tlsm!, tlsmfold, tlsmprofile
+using EpochFolding: chi2logp, chi2sigma, equivsigma, psigma
+using EpochFolding: multitrialp, logmultitrialp, singletrialp, logsingletrialp
+using EpochFolding: zn, znbinned, znsearch, znprob, znlogprob, zndetlevel, htest, htestbinned, hprob
+using EpochFolding: dofcorr, dofeff, redchi, foldsigma, combine, offpulseredchi
+using Distributions: Chisq, Normal, cquantile, logccdf
 using OffsetArrays
+using Random: Xoshiro
 using Test
 using TOML
 
@@ -15,7 +21,8 @@ Fold `x` the way prepfold folds a single-channel time series: `npart`
 sub-integrations, each read in blocks of `blocklen` samples. The drizzle buffer
 carries over between sub-integrations, but each sub-integration gets its own
 profile and statistics. Start times are computed exactly as prepfold does,
-in double precision.
+in double precision. Returns the profiles and statistics as matrices (one row
+per sub-integration), and the statistics as a vector of `FoldStatistics`.
 """
 function prepfold_like(x, ref, standard)
     dt, npart, nbin, blocklen = ref["dt"], ref["npart"], ref["proflen"], ref["blocklen"]
@@ -24,9 +31,11 @@ function prepfold_like(x, ref, standard)
     state = FoldState(zeros(nbin))
     profs = zeros(npart, nbin)
     stats = zeros(npart, 7)
+    parts = FoldStatistics[]
     for ii ∈ 0:npart-1
         Y = zeros(nbin)
         state.stats = FoldStatistics()
+        push!(parts, state.stats)
         parttime = ii * reads_per_part * proftime
         for jj ∈ 0:reads_per_part-1
             lo = (ii * reads_per_part + jj) * blocklen
@@ -37,7 +46,7 @@ function prepfold_like(x, ref, standard)
         profs[ii+1, :] = Y
         stats[ii+1, :] = statsvec(state.stats)
     end
-    profs, stats
+    profs, stats, parts
 end
 
 reldiff(a, b) = maximum(abs.(a .- b)) / maximum(abs.(b))
@@ -262,5 +271,183 @@ end
         Y, s, ϕ = fold(x, 1e-3, 1.0, 32, 0.0, 0.0, -50.0, 0.0, false)
         @test sum(Y) ≈ sum(x)
         @test 0 ≤ ϕ < 1
+    end
+
+    @testset "Statistics" begin
+        sref = TOML.parsefile(joinpath(DATA, "J1643_stats_reference.toml"))
+        # Read the data again: some testsets above assign to `x`.
+        xj = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
+
+        # The tests and examples of PulsarSearch.jl, under the new names.
+        @testset "Z²ₙ (from PulsarSearch.jl)" begin
+            @test zn(Float64[], 2) == 0
+            @test zn([0.5], 2) == 4                     # One event: 2n. PulsarSearch.jl returned 0.
+            @test zn(collect(1:10) / 10, 2) < 1e-10
+            @test zn(ones(10), 2) == 40
+            @test zn([10.0, 0.0, 0.0, 0.0, 0.0], 2) == 20
+            @test znbinned(zeros(10), 2) == 0
+            @test znbinned(ones(10), 2) < 1e-10
+            @test znbinned([10.0, 0.0, 0.0, 0.0, 0.0], 2) == 40
+
+            rng = Xoshiro(1)
+            f = 1.123
+            ϕ = 0.5 .+ 0.1 .* randn(rng, 10_000)
+            t = sort((ϕ .+ floor.(1000 .* rand(rng, 10_000))) ./ f)
+            freqs, z = znsearch(t, 2, 1.0, 1.5; oversample=4)
+            freqsb, zb = znsearch(t, 2, 1.0, 1.5; oversample=4, nbin=256)
+            @test freqs == freqsb
+            @test abs(freqs[argmax(z)] - f) < 1e-3
+            @test abs(freqsb[argmax(zb)] - f) < 1e-3
+            @test zb[argmax(z)] ≈ z[argmax(z)] rtol = 0.1
+            # Absolute times far from zero give the same result.
+            _, z9 = znsearch(t .+ 1e9, 2, 1.0, 1.5; oversample=4)
+            @test z9 ≈ z rtol = 1e-4
+        end
+
+        @testset "probabilities (from PulsarSearch.jl)" begin
+            @testset "multi-trial round trip, ntrial = $n" for n ∈ (1, 10, 100, 1000, 10_000, 100_000)
+                # Keep pₙ well below 1, where it can still be inverted.
+                for p₁ ∈ (1e-8, 1e-5, 0.1 / n)
+                    @test singletrialp(multitrialp(p₁, n), n) ≈ p₁ rtol = 1e-8
+                end
+                @test logsingletrialp(logmultitrialp(-1000.0, n), n) ≈ -1000.0
+            end
+            @test multitrialp(1e-3, 1) ≈ 1e-3
+            @test multitrialp(0.5, 2) ≈ 0.75
+            @test singletrialp(0.75, 2) ≈ 0.5
+
+            @test zndetlevel(2) ≈ 13.276704135987625
+            @test zndetlevel(4, 0.01; ntrial=2) ≈ zndetlevel(4, singletrialp(0.01, 2))
+            @test zndetlevel(2, 0.01; nsummed=3) ≈ cquantile(Chisq(12), 0.01) / 3
+            @testset "detection level ↔ probability, ntrial = $n" for n ∈ (1, 10, 100, 1000, 100_000)
+                level = zndetlevel(2, 0.1; ntrial=n)
+                @test znprob(level, 2; ntrial=n) ≈ 0.1
+                @test znlogprob(level, 2; ntrial=n) ≈ log(0.1)
+            end
+            @test znprob(0.0, 3) == 1
+
+            pvalues = [0.15865525393145707, 0.0013498980316301035, 9.865877e-10, 6.22096e-16, 3.0567e-138]
+            @test psigma.(pvalues) ≈ [1, 3, 6, 8, 25] atol = 0.1
+            @test equivsigma.(log.(pvalues)) == psigma.(pvalues)
+        end
+
+        @testset "against Distributions.jl" begin
+            for dof ∈ (1, 2, 5, 31.5, 64, 300), χ² ∈ (0.1, 1.0, 10.0, 50.0, 99.0, 101.0, 300.0, 1199.0, 1201.0, 3000.0)
+                # Distributions.jl itself throws here (from SpecialFunctions.expintx).
+                (dof, χ²) == (300, 3000.0) && continue
+                exact = logccdf(Chisq(dof), χ²)
+                asymptotic = χ² > 1200 || (dof > 30 && χ² > 100)
+                # atol: near p = 1, log p is about -1e-30, and 0 is as good.
+                @test chi2logp(χ², dof) ≈ exact rtol = (asymptotic ? 1e-4 : 1e-10) atol = 1e-14
+            end
+            for p ∈ (0.4, 0.1, 1e-3, 1e-10, 1e-100, 1e-250)
+                @test equivsigma(log(p)) ≈ cquantile(Normal(), p) rtol = 1e-10
+            end
+            @test equivsigma(log(0.7)) == 0                 # Clamped.
+            @test chi2logp(0.0, 3) == 0
+            @test chi2sigma(0.0, 3) == 0
+            @test chi2sigma(-1.0, 3) == 0
+        end
+
+        @testset "against PRESTO" begin
+            g = sref["grid"]
+            for (χ², dof, logp, σ) ∈ zip(g["chi2"], g["dof"], g["chi2_logp"], g["chi2_sigma"])
+                @test chi2logp(χ², dof) ≈ logp rtol = 1e-10
+                @test chi2sigma(χ², dof) ≈ σ rtol = 1e-10
+            end
+            for (logp, σ) ∈ zip(g["logp"], g["equivalent_gaussian_sigma"])
+                @test equivsigma(logp) ≈ σ rtol = 1e-10 atol = 1e-12
+            end
+            @test dofcorr.(g["DOF_corr_dt_per_bin"]) ≈ g["DOF_corr"] rtol = 1e-14
+
+            h = sref["htest"]
+            H, m = htest(h["phases"])
+            @test H ≈ h["h"] rtol = 1e-12
+            @test m == h["m"]
+            @test hprob(h["h"]) ≈ h["prob"]
+        end
+
+        @testset "prepfold's significance of PSR J1643-1224 ($mode)" for (mode, standard) ∈
+                (("drizzle", true), ("samples", false))
+            r = sref[mode]
+            dt, f = ref["dt"], ref["f"]
+            profs, _, parts = prepfold_like(xj, ref, standard)
+            Y, s = combine(eachrow(profs), parts)
+            @test s.N == length(xj)
+            @test s.n == ref["proflen"]
+            @test Y ≈ vec(sum(profs; dims=1))
+            # See the prepfold test above: drizzled profiles differ by about 1e-11.
+            rtol = standard ? 1e-10 : 1e-12
+            @test dofeff(s.n, f, dt; standard) ≈ r["dofeff"] rtol = 1e-12
+            @test redchi(s, f, dt; standard) ≈ r["redchi"] rtol = rtol
+            fs = foldsigma(s, f, dt; standard)
+            @test fs.redchi ≈ r["redchi"] rtol = rtol
+            @test fs.dof ≈ r["dofeff"] rtol = 1e-12
+            @test fs.logp ≈ r["logp"] rtol = rtol
+            @test fs.sigma ≈ r["sigma"] rtol = rtol
+            # What prepfold prints in the .bestprof.
+            @test round(fs.redchi; digits=3) == r["bestprof_redchi"]
+            @test round(fs.sigma; digits=1) == r["bestprof_sigma"]
+            @test (fs.logp < -700 ? 0.0 : exp(fs.logp)) ≈ r["bestprof_prob"] rtol = 1e-3
+            # PRESTO's z2n is half of Z²ₙ.
+            @test [znbinned(Y, s, n) for n ∈ 1:8] ≈ 2 .* r["z2n"] rtol = rtol
+            if standard
+                # PRESTO's estimate is random too, from 2000 trials.
+                @test offpulseredchi(eachrow(profs), parts, f, dt; ntrials=2000, rng=Xoshiro(0)) ≈
+                      r["offpulse_redchi"] rtol = 0.05
+                @test foldsigma(s, f, dt; fixchi=2.0).redchi ≈ fs.redchi / 2
+            end
+        end
+
+        @testset "Gaussian Z²ₙ and the H-test on profiles" begin
+            nbin, A = 64, 3.0
+            Y = [A * cospi(2 * (i - 1) / nbin) + 10 for i ∈ 1:nbin]
+            @test znbinned(Y, 1; σ²=1.0) ≈ A^2 * nbin / 2
+            @test znbinned(Y, 5; σ²=2.0) ≈ A^2 * nbin / 4
+            H, m = htestbinned(Y; σ²=1.0)
+            @test m == 1
+            @test H ≈ znbinned(Y, 1; σ²=1.0)
+            Y2 = Y .+ [cospi(6 * (i - 1) / nbin) for i ∈ 1:nbin]
+            H, m = htestbinned(Y2; σ²=0.01)
+            @test m == 3
+            @test H ≈ znbinned(Y2, 3; σ²=0.01) - 8
+            @test htestbinned(zeros(8)) == (0.0, 1)
+            @test htest(Float64[]) == (0.0, 1)
+        end
+
+        @testset "noise: χ² and Z²ₙ follow their null distributions" begin
+            rng = Xoshiro(2)
+            n, δt, ntrial = 32, 1e-3, 200
+            mean(v) = sum(v) / length(v)
+            for (binsamples, standard) ∈ ((1.0, true), (4.0, true), (1.0, false))
+                f = 1 / (binsamples * n * δt)
+                χ², z1, z4 = Float64[], Float64[], Float64[]
+                for _ ∈ 1:ntrial
+                    Y, s, _ = fold(randn(rng, 10_000), δt, f, n, 0.0, rand(rng), 0.0, 0.0, standard)
+                    push!(χ², s.χᵣ² * (n - 1))
+                    push!(z1, znbinned(Y, s, 1))
+                    push!(z4, znbinned(Y, s, 4))
+                end
+                # The mean χ² is the effective number of degrees of freedom.
+                @test mean(χ²) ≈ dofeff(n, f, δt; standard) rtol = 0.08
+                # The lowest harmonics are unaffected by drizzling.
+                @test mean(z1) ≈ 2 rtol = 0.2
+                standard || @test mean(z4) ≈ 8 rtol = 0.1
+            end
+            # Uniform event phases.
+            z = [zn(rand(rng, 1000), 3) for _ ∈ 1:500]
+            @test mean(z) ≈ 6 rtol = 0.1
+            @test count(>(zndetlevel(3, 0.05)), z) / 500 ≈ 0.05 atol = 0.03
+        end
+
+        @testset "argument checks" begin
+            @test_throws ArgumentError zn(rand(10), 0)
+            @test_throws ArgumentError znbinned(ones(8), 1; σ²=0.0)
+            @test_throws ArgumentError znsearch(Float64[], 1, 1.0, 2.0)
+            @test_throws ArgumentError znsearch(ones(5), 1, 1.0, 2.0)
+            @test_throws ArgumentError combine([ones(4)], FoldStatistics[])
+            @test_throws ArgumentError combine([ones(4), ones(5)], [FoldStatistics(), FoldStatistics()])
+            @test_throws ArgumentError offpulseredchi([ones(4)], FoldStatistics[], 1.0, 1e-3)
+        end
     end
 end
