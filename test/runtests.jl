@@ -42,6 +42,70 @@ end
 
 reldiff(a, b) = maximum(abs.(a .- b)) / maximum(abs.(b))
 
+# PulsarX computes in Float32 and stores Int16 profiles: one quantisation step is
+# 1/32767 ≈ 3e-5 of the peak. Its TRLSM and PRESTO-style profiles differ by ~6e-2.
+const PULSARX_RTOL = 1e-4
+
+"""
+Fold `x` the way PulsarX's `psrfold_tim --nosearch` does, and return the
+profiles as it stores them in the archive. With `render = true` the fold is
+TRLSM (`tlsmprofile`); otherwise it is PulsarX's PRESTO-style fold, `Wᵀx`.
+
+- **Blocks.** The data is read in blocks of `ndump = ceil(blocksize/dt)`
+  samples, and `nblock = ceil(tsubint) ÷ blocksize` blocks make a
+  sub-integration. A trailing partial block is dropped, and so is a trailing
+  partial sub-integration.
+- **Equalisation.** Each `Float32` block is standardised with its own mean and
+  rms. These come from `DataBuffer::get_mean_rms`, which adds to the previous
+  values instead of starting from zero. `Equalize::filter` resets the mean to 0
+  and the variance to 1 after every block, so only the variance keeps a `+1`
+  from the second block on.
+- **Normalisation.** `GridSearch::normalize` subtracts the mean of the
+  half-profile window with the smallest sum. It then divides by the noise rms
+  that `runTRLSM` accumulates from the equalised data (mean 0, variance 1).
+"""
+function pulsarx_like(x, ref, render)
+    dt, f0, nbin = ref["dt"], ref["f0"], ref["nbin"]
+    ndump = ceil(Int, ref["blocksize"] / dt)
+    nblock = ceil(Int, ref["tsubint"]) ÷ ref["blocksize"]
+    nsub = (length(x) ÷ ndump) ÷ nblock
+    profs = zeros(nsub, nbin)
+    vprev = 0.0
+    for k ∈ 0:nsub-1
+        state = TLSMState(nbin)
+        for j ∈ 0:nblock-1
+            lo = (k * nblock + j) * ndump
+            blk = Float32.(view(x, lo+1:lo+ndump))
+            m, v = 0.0, vprev
+            for y ∈ blk
+                m += y
+                v += y * y                              # A Float32 product, as in C++.
+            end
+            m /= ndump
+            v = v / ndump - m * m
+            sd = (v == 0) ? 1.0 : sqrt(v)
+            blk .= Float32.((blk .- m) ./ sd)
+            vprev = 1.0
+            tlsm!(state, blk, dt, f0, lo * EpochFolding.Double64(dt))  # Exact start times.
+        end
+        p = render ? tlsmprofile(state) : copy(state.b)
+        # GridSearch::normalize.
+        h = nbin ÷ 2
+        boxsum = sum(p[1:h])
+        lowest, istart = boxsum, 0
+        for i ∈ 0:nbin-1
+            boxsum += p[mod(i + h, nbin)+1] - p[i+1]
+            if boxsum < lowest
+                lowest, istart = boxsum, i + 1
+            end
+        end
+        μ = sum(p[mod(i, nbin)+1] for i ∈ istart:istart+h-1) / h
+        σ = sqrt(nblock * (ndump ÷ nbin) * (dt * nbin * f0)^2)
+        profs[k+1, :] = (p .- μ) ./ σ
+    end
+    profs
+end
+
 @testset "EpochFolding.jl" begin
     ref = TOML.parsefile(joinpath(DATA, "J1643_reference.toml"))
     npts = ref["npart"] * ref["pts_per_part"]
@@ -63,6 +127,16 @@ reldiff(a, b) = maximum(abs.(a .- b)) / maximum(abs.(b))
                                                            "numprof", "prof_avg", "prof_var", "redchi"))
             @test stats[:, k] ≈ refstats[:, k] rtol = 1e-9
         end
+    end
+
+    @testset "matches PulsarX on PSR J1643-1224 ($mode)" for (mode, render) ∈
+            (("render", true), ("presto", false))
+        pref = TOML.parsefile(joinpath(DATA, "J1643_pulsarx_reference.toml"))
+        pref["dt"] = ref["dt"]
+        refprofs = permutedims(reduce(hcat, pref[mode]["profs"]))
+        profs = pulsarx_like(x, pref, render)
+        @test size(profs) == size(refprofs) == (pref["nsubint"], pref["nbin"])
+        @test reldiff(profs, refprofs) < PULSARX_RTOL
     end
 
     @testset "folding in pieces matches a single call ($mode)" for (mode, standard) ∈
