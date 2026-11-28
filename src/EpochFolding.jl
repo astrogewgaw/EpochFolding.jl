@@ -180,6 +180,7 @@ function fold!(
     fd = T(fd) / 2
     fdd = T(fdd) / 6
     t₀ = T(t₀)
+    δt = T(δt)  # So that k * δt below is not rounded to Float64.
     ϕ₀ = T(ϕ₀)
     ϕnext = zero(T)
 
