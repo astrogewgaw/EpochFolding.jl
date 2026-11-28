@@ -64,6 +64,42 @@ nothing. As a result:
 Possible fix: let `fold!` take `stats`, `Ybuf` and `ϕadded` (for example, a
 mutable state struct) and return or update them, as the C API does.
 
+**Status: fixed.** A new `FoldState(Y)` holds the drizzle buffer (with the same
+indices as `Y`), `ϕadded` and the `FoldStatistics`. These are PRESTO's
+`buffer`, `phaseadded` and `stats` arguments. The new method
+`fold!(Y, state, X, δt, f₀, t₀, …)` continues from `state` and updates it in
+place. Pass `t₀` as the start time of each piece, as prepfold passes `tlo`. The
+old `fold!(Y, X, …)` signature still works and uses a fresh state. Along the
+way:
+
+- `μₚ` is now reset before it is summed. With a persistent state, it would
+  otherwise accumulate across calls. PRESTO resets `prof_avg` here too.
+- The `σ²` normalisation (multiply by `N − 1` on entry, divide on exit) is
+  skipped while `N < 2`. In PRESTO, a first piece of one sample makes
+  `data_var = 0/0 = NaN`, and every later call then stays NaN.
+- A state whose buffer does not match the profile's indices raises an
+  `ArgumentError`.
+
+Verification: a C harness called PRESTO's `fold()` on 7 or 10 uneven,
+consecutive pieces, keeping `buffer`, `phaseadded` and `stats` between calls.
+The Julia code folded the same pieces:
+
+- Small case (100 000 samples, 13.37 Hz, 7 pieces): the drizzle profile and χ²
+  agree with PRESTO to about 1e−12. The delta profile, mean and variance are
+  identical.
+- MSP case (2×10⁶ samples, 641.9 Hz, `t₀ = 5000 s`, 10 pieces): the delta
+  profile, mean and variance are identical. The drizzle profile differs by
+  5e−11 and the end phase by 1.9e−10. A `BigFloat` build gives exactly the same
+  numbers as `Double64`, so this gap is PRESTO's rounding (see the note under
+  #2), not the port's.
+- Chunked vs. a single call: when each piece's start time is computed exactly
+  (`Double64(t₀) + lo * Double64(δt)`), the profiles are identical, and χ² and
+  σ² agree to about 1e−16. With a plain `Float64` start time, rounding of
+  `t₀ + lo*δt` (about 1e−12 s at 5000 s) shifts the drizzle profile by about
+  5e−11. PRESTO has the same limitation.
+- Pieces of one sample, and empty pieces, give a finite σ² and the same
+  results as a single call.
+
 ## 2. Phase is computed in `Float64`; PRESTO uses `long double` (precision deviation)
 
 In `fold()`, PRESTO declares `phase`, `phasenext`, `deltaphase`, `T`, `Tnext`,
@@ -104,6 +140,18 @@ comparison case (`f₀ = 13.37 Hz`), the agreement is still about 1e−12.
 
 The cost is speed: on the MSP case, `fold` takes about 0.22 s instead of
 0.065 s (about 3.4× slower).
+
+**Correction (found while fixing #1).** PRESTO declares its times as
+`long double`, but it computes them as `Tnext = tlo + (ii + 1) * dt` with `tlo`
+and `dt` both `double`. That expression is evaluated in `double` and only then
+widened, so each sample time carries about 1e−12 s of rounding at t ≈ 5000 s
+(about 6e−10 turns at 642 Hz). The single-call table above happens to look good
+for PRESTO's end phase only because `tlo + nd*dt` falls on a nearly exact
+`double`. Mid-data and in chunked folds, its phase is off by up to about 2e−10.
+
+The port first had a smaller version of the same flaw: `k * δt` was computed in
+`Float64` before being added to the `Double64` `t₀`. Now `δt` is converted to
+`Double64` first, so sample times are exact to about 1e−30.
 
 ## 3. Minor / robustness notes (not deviations in normal use)
 
