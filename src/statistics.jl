@@ -516,21 +516,33 @@ function znsearch(t::AbstractVector, n::Integer, fmin::Real, fmax::Real;
     freqs = fmin:(1 / T / oversample):fmax
     stats = zeros(length(freqs))
     ϕ = similar(τ)
-    Y = (nbin === nothing) ? nothing : zeros(nbin)
-    for (i, f) ∈ enumerate(freqs)
-        ϕ .= τ .* f
-        ϕ .-= floor.(ϕ)
-        if Y === nothing
-            stats[i] = zn(ϕ, n)
-        else
-            fill!(Y, 0.0)
-            for x ∈ ϕ
-                Y[min(floor(Int, x * nbin), nbin - 1)+1] += 1
-            end
-            stats[i] = znbinned(Y, n)
+    if nbin === nothing
+        for (i, f) ∈ enumerate(freqs)
+            stats[i] = zn(cyclephases!(ϕ, τ, f), n)
+        end
+    else
+        Y = zeros(nbin)
+        for (i, f) ∈ enumerate(freqs)
+            stats[i] = znbinned(histogram!(Y, cyclephases!(ϕ, τ, f)), n)
         end
     end
     freqs, stats
+end
+
+"""The phases `τ f` of the times `τ` at frequency `f`, in [0, 1), written to `ϕ`."""
+function cyclephases!(ϕ, τ, f)
+    ϕ .= τ .* f
+    ϕ .-= floor.(ϕ)
+end
+
+"""Overwrite `Y` with the histogram of the phases `ϕ` (in [0, 1)) in `length(Y)` bins."""
+function histogram!(Y::AbstractVector{Float64}, ϕ)
+    fill!(Y, 0.0)
+    nbin = length(Y)
+    for x ∈ ϕ
+        Y[firstindex(Y)+min(floor(Int, x * nbin), nbin - 1)] += 1
+    end
+    Y
 end
 
 # ---------------------------------------------------------------------------
