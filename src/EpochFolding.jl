@@ -1,5 +1,7 @@
 module EpochFolding
 
+using DoubleFloats: Double64
+
 mutable struct FoldStatistics
     N::Int64
     n::Int64
@@ -12,9 +14,11 @@ end
 
 FoldStatistics() = FoldStatistics(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
-function isone(x)
-    abs((x) - 1.0) < 1e-12
-end
+# Fractional part, keeping the sign of x (like C's `x - (int) x`).
+frac(x) = x - trunc(x)
+
+# Cyclic phase in [0, 1).
+cyclic(ϕ) = (ϕ < 0) ? 1 + frac(ϕ) : frac(ϕ)
 
 """
     sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
@@ -34,6 +38,7 @@ routine instead, which assumes delta function samples.
 function sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
     Δξ = 1 / N
     valperϕ = x / Δϕ
+    o = firstindex(Ybuf)                    # Offset from a 0-based bin number to an index.
 
     # NOTE: The buffer is always synced in phase with the profile.
     # We dump and clear it when one full wrap of datas has been
@@ -47,14 +52,17 @@ function sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
         ϕleft = 1 - ϕadded                  # How much phase is left to fill the buffer.
         # Will we need to dump the buffer?
         fracδϕ = (ϕleft > δϕ) ? δϕ : ϕleft
-        Ybuf[ξᵢ+1] += fracδϕ * valperϕ
+        Ybuf[o+ξᵢ] += fracδϕ * valperϕ
         ϕadded += fracδϕ
         # If we need to dump the buffer...
+        # NOTE: This is an exact test, unlike PRESTO's TEST_ONE (|ϕadded - 1| < 1e-12).
+        # The buffer is filled by adding ϕleft = 1 - ϕadded, and a + (1 - a) == 1.0
+        # holds exactly in IEEE double precision for any a ∈ [0, 1]. See BUGS.md.
         if isone(ϕadded)
-            for j ∈ eachindex(Y) Y[j] += Ybuf[j] end  # Dump the buffer into the profile array.
-            for j ∈ eachindex(Ybuf) Ybuf[j] = 0.0 end # Reset the buffer with zeroes.
-            fracδϕ = δϕ - ϕleft                       # Get the rest of δϕ...
-            Ybuf[ξᵢ+1] += fracδϕ * valperϕ            # ...and add the rest of the it to the new buffer.
+            for j ∈ eachindex(Y, Ybuf) Y[j] += Ybuf[j] end  # Dump the buffer into the profile array.
+            for j ∈ eachindex(Ybuf) Ybuf[j] = 0.0 end       # Reset the buffer with zeroes.
+            fracδϕ = δϕ - ϕleft                             # Get the rest of δϕ...
+            Ybuf[o+ξᵢ] += fracδϕ * valperϕ                  # ...and add the rest of the it to the new buffer.
             ϕadded = fracδϕ                           # Then, correct for the phase added.
         end
         Δϕ -= δϕ
@@ -76,13 +84,30 @@ how most other codes fold data.
 """
 function delta(Y, Ybuf, N, ϕlow, Δϕ, x)
     # The integer bin number. The mod is necessary due to the 1e-12 factor.
-    ξ = (Int(floor((ϕlow + 0.5 * Δϕ) * N + 1e-12)) % N) + 1
-    Ybuf[ξ] += 1.0
-    Y[ξ] += x
+    # Unlike C's `%`, `mod` also keeps the bin in range for a negative phase.
+    ξ = mod(floor(Int, (ϕlow + 0.5 * Δϕ) * N + 1e-12), N)
+    Ybuf[firstindex(Ybuf)+ξ] += 1.0
+    Y[firstindex(Y)+ξ] += x
 end
 
+"""
+    fold!(Y, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true)
+
+Fold the time series `X` (sampling time `δt`, first sample starting at time `t₀`)
+into the profile `Y`, adding to whatever `Y` already holds. The phase is given
+by `ϕ(t) = ϕ₀ + f₀ t + fd t²/2 + fdd t³/6`, so `f₀`, `fd` and `fdd` refer to
+`t = 0`. If `standard` is true, each sample is "drizzled" over the bins it
+covers (PRESTO's default); otherwise each sample goes into a single bin (see
+[`sprinkle`](@ref) and [`delta`](@ref)). Returns the fold statistics and the
+cyclic phase at the end of the data.
+
+This is a port of `fold()` from PRESTO's `src/fold.c` with `flags = 0`: binary
+delays and on/off pairs are not supported. As in PRESTO, which uses
+`long double` here, the pulse phase is computed in extended (`Double64`)
+precision.
+"""
 function fold!(
-    Y,
+    Y::AbstractVector{<:AbstractFloat},
     X,
     δt,
     f₀,
@@ -92,35 +117,44 @@ function fold!(
     fdd=0.0,
     standard=true,
 )
-    n = size(Y, 1)
+    n = length(Y)
 
     stats = FoldStatistics()
-    Ybuf = zeros(eltype(Y), n)
+    # The buffer has the same indices as Y, but is always in double precision.
+    Ybuf = fill!(similar(Y, Float64), 0.0)
 
-    ϕnext = 0.0
     ϕadded = 0.0
 
-    fd /= 2.0
-    fdd /= 6.0
+    # Phases and times are kept in extended precision, like the
+    # `long double` variables in PRESTO.
+    T = Double64
+    f₀ = T(f₀)
+    fd = T(fd) / 2
+    fdd = T(fdd) / 6
+    t₀ = T(t₀)
+    ϕ₀ = T(ϕ₀)
+    ϕnext = zero(T)
+
     stats.n = n
     stats.σ² *= (stats.N - 1.0)
 
     ϕ = t₀ * (t₀ * (t₀ * fdd + fd) + f₀) + ϕ₀
-    ϕlow = (ϕ < 0.0) ? 1.0 + modf(ϕ)[1] : modf(ϕ)[1]
-    for i ∈ eachindex(X)
-        tnext = t₀ + i * δt
+    ϕlow = cyclic(ϕ)
+    for (k, i) ∈ enumerate(eachindex(X))
+        tnext = t₀ + k * δt
         ϕnext = tnext * (tnext * (tnext * fdd + fd) + f₀) + ϕ₀
         Δϕ = ϕnext - ϕ
+        # As in PRESTO, the bin routines work in double precision.
         if standard
-            ϕadded = sprinkle(Y, Ybuf, n, ϕlow, Δϕ, X[i], ϕadded)
+            ϕadded = sprinkle(Y, Ybuf, n, Float64(ϕlow), Float64(Δϕ), X[i], ϕadded)
         else
-            delta(Y, Ybuf, n, ϕlow, Δϕ, X[i])
+            delta(Y, Ybuf, n, Float64(ϕlow), Float64(Δϕ), X[i])
         end
         ϕhigh = ϕlow + Δϕ
-        ϕlow = modf(ϕhigh)[1]
+        ϕlow = frac(ϕhigh)
         ϕ = ϕnext
 
-        stats.N += 1.0
+        stats.N += 1
         σ = X[i] - stats.μ
         stats.μ += σ / stats.N
         stats.σ² += σ * (X[i] - stats.μ)
@@ -137,10 +171,16 @@ function fold!(
     stats.σ² /= (stats.N - 1.0)
     stats.σₚ² = stats.σ² * stats.N * (1 / n)
     stats.χᵣ² /= (stats.σₚ² * (n - 1))
-    ϕnext = (ϕnext < 0.0) ? 1.0 + modf(ϕnext)[1] : modf(ϕnext)[1]
-    stats, ϕnext
+    stats, Float64(cyclic(ϕnext))
 end
 
+"""
+    fold(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true)
+
+Fold the time series `X` into a new profile of `n` bins. Returns the profile,
+the fold statistics and the cyclic phase at the end of the data. See
+[`fold!`](@ref) for the meaning of the arguments.
+"""
 function fold(
     X,
     δt,
