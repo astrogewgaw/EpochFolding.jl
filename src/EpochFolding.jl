@@ -14,10 +14,10 @@ end
 
 FoldStatistics() = FoldStatistics(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
-# Fractional part, keeping the sign of x (like C's `x - (int) x`).
+"""Fractional part, keeping the sign of x (like C's `x - (int) x`)."""
 frac(x) = x - trunc(x)
 
-# Cyclic phase in [0, 1).
+"""Cyclic phase in [0, 1)."""
 cyclic(ϕ) = (ϕ < 0) ? 1 + frac(ϕ) : frac(ϕ)
 
 """
@@ -94,12 +94,15 @@ end
     fold!(Y, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true)
 
 Fold the time series `X` (sampling time `δt`, first sample starting at time `t₀`)
-into the profile `Y`, adding to whatever `Y` already holds. The phase is given
-by `ϕ(t) = ϕ₀ + f₀ t + fd t²/2 + fdd t³/6`, so `f₀`, `fd` and `fdd` refer to
-`t = 0`. If `standard` is true, each sample is "drizzled" over the bins it
-covers (PRESTO's default); otherwise each sample goes into a single bin (see
-[`sprinkle`](@ref) and [`delta`](@ref)). Returns the fold statistics and the
-cyclic phase at the end of the data.
+into the profile `Y`. The phase is given by `ϕ(t) = ϕ₀ + f₀ t + fd t²/2 + fdd t³/6`,
+so `f₀`, `fd` and `fdd` refer to `t = 0`. If `standard` is true, each sample is
+"drizzled" over the bins it covers (PRESTO's default); otherwise each sample goes
+into a single bin (see [`sprinkle`](@ref) and [`delta`](@ref)). Returns the fold
+statistics and the cyclic phase at the end of the data.
+
+This method starts from a fresh [`FoldState`](@ref), so the statistics only
+describe `X`, and `Y` should be all zeros on entry. To fold a long time series
+in consecutive pieces, use `fold!(Y, state, X, ...)` instead.
 
 This is a port of `fold()` from PRESTO's `src/fold.c` with `flags = 0`: binary
 delays and on/off pairs are not supported. As in PRESTO, which uses
@@ -117,13 +120,58 @@ function fold!(
     fdd=0.0,
     standard=true,
 )
+    fold!(Y, FoldState(Y), X, δt, f₀, t₀, ϕ₀, fd, fdd, standard)
+end
+
+"""
+    FoldState(Y)
+
+The state that [`fold!`](@ref) carries over between consecutive pieces of the
+same time series: the drizzle buffer (with the same indices as the profile `Y`),
+the amount of phase already added to it, and the running fold statistics.
+Create one per profile before the first call, then pass it to every call.
+These are the `buffer`, `phaseadded` and `stats` arguments of PRESTO's `fold()`.
+"""
+mutable struct FoldState{B<:AbstractVector{Float64}}
+    Ybuf::B
+    ϕadded::Float64
+    stats::FoldStatistics
+end
+
+FoldState(Y::AbstractVector) = FoldState(fill!(similar(Y, Float64), 0.0), 0.0, FoldStatistics())
+
+"""
+    fold!(Y, state, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true)
+
+Fold `X` into `Y`, continuing from `state` (a [`FoldState`](@ref)), which is
+updated in place. Use this to fold a long time series in consecutive pieces:
+pass the same `Y` and `state` each time, with `t₀` set to the start time of
+each piece and the same `ϕ₀`, `f₀`, `fd` and `fdd`. The profile then
+accumulates every piece, and the returned statistics (`state.stats`) describe
+all the data folded so far.
+
+As in PRESTO, data still in the drizzle buffer (the last partial turn) has not
+yet reached `Y`.
+"""
+function fold!(
+    Y::AbstractVector{<:AbstractFloat},
+    state::FoldState,
+    X,
+    δt,
+    f₀,
+    t₀=0.0,
+    ϕ₀=0.0,
+    fd=0.0,
+    fdd=0.0,
+    standard=true,
+)
+    axes(state.Ybuf) == axes(Y) ||
+        throw(ArgumentError("the state's buffer and the profile must have the same indices"))
     n = length(Y)
 
-    stats = FoldStatistics()
-    # The buffer has the same indices as Y, but is always in double precision.
-    Ybuf = fill!(similar(Y, Float64), 0.0)
-
-    ϕadded = 0.0
+    stats = state.stats
+    Ybuf = state.Ybuf
+    ϕadded = state.ϕadded
 
     # Phases and times are kept in extended precision, like the
     # `long double` variables in PRESTO.
@@ -136,7 +184,12 @@ function fold!(
     ϕnext = zero(T)
 
     stats.n = n
-    stats.σ² *= (stats.N - 1.0)
+    # Undo the normalisation from the previous call. Unlike PRESTO, skip it
+    # for N < 2: there σ² was never divided, since dividing by N - 1 = 0
+    # would turn σ² into NaN for every later call.
+    if stats.N > 1
+        stats.σ² *= (stats.N - 1.0)
+    end
 
     ϕ = t₀ * (t₀ * (t₀ * fdd + fd) + f₀) + ϕ₀
     ϕlow = cyclic(ϕ)
@@ -159,6 +212,9 @@ function fold!(
         stats.μ += σ / stats.N
         stats.σ² += σ * (X[i] - stats.μ)
     end
+    state.ϕadded = ϕadded
+
+    stats.μₚ = 0.0
     for i ∈ eachindex(Y)
         stats.μₚ += Y[i]
     end
@@ -168,7 +224,9 @@ function fold!(
     for i ∈ eachindex(Y)
         stats.χᵣ² += (Y[i] - stats.μₚ)^2
     end
-    stats.σ² /= (stats.N - 1.0)
+    if stats.N > 1
+        stats.σ² /= (stats.N - 1.0)
+    end
     stats.σₚ² = stats.σ² * stats.N * (1 / n)
     stats.χᵣ² /= (stats.σₚ² * (n - 1))
     stats, Float64(cyclic(ϕnext))
