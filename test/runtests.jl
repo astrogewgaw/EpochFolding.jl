@@ -1,5 +1,6 @@
 using EpochFolding
 using EpochFolding: FoldState, FoldStatistics, fold, fold!
+using EpochFolding: TLSMState, reset!, tlsm!, tlsmfold, tlsmprofile
 using OffsetArrays
 using Test
 using TOML
@@ -101,6 +102,84 @@ reldiff(a, b) = maximum(abs.(a .- b)) / maximum(abs.(b))
         end
         @test_throws MethodError fold!(zeros(Int, 32), x, 1e-3, 7.3)
         @test_throws ArgumentError fold!(zeros(16), FoldState(zeros(32)), x, 1e-3, 7.3)
+    end
+
+    @testset "TLSM folding" begin
+        n, δt, ϕ₀ = 32, 1e-4, 0.1
+        z = randn(100_000)
+
+        @testset "Wᵀx is the drizzled fold, scaled by the bins per sample" begin
+            f = 237.3                                   # 0.76 bins per sample
+            st = TLSMState(n)
+            tlsm!(st, z, δt, f, 0.0, ϕ₀)
+            Y = zeros(n)
+            fs = FoldState(Y)
+            fold!(Y, fs, z, δt, f, 0.0, ϕ₀)
+            @test reldiff(st.b, f * δt * n .* (Y .+ fs.Ybuf)) < 1e-12
+            @test st.N == length(z)
+            @test st.nrot ≈ f * δt * length(z) rtol = 1e-10
+            @test sum(st.A) ≈ sum(abs2, f * δt * n) * length(z) rtol = 1e-3
+            @test st.A ≈ st.A'
+            # Strong regularisation gives back Wᵀx.
+            @test reldiff(tlsmprofile(st; λ=1e9), st.b) < 1e-8
+        end
+
+        @testset "recovers a noise-free profile as λ → 0" begin
+            f = 741.0                                   # 2.37 bins per sample
+            c = [exp(-((k - 10) / 1.5)^2) for k ∈ 0:n-1]
+            # Each sample is the exact integral of the step profile c over the
+            # phases it sweeps, i.e. its row of W times c.
+            xs = map(1:50_000) do i
+                a, b = f * (i - 1) * δt + ϕ₀, f * i * δt + ϕ₀
+                tmp = TLSMState(n)
+                EpochFolding.tlsmsample!(tmp.A, tmp.b, n, a - floor(a), b - a, 1.0)
+                sum(tmp.b .* c)
+            end
+            st = TLSMState(n)
+            tlsm!(st, xs, δt, f, 0.0, ϕ₀)
+            κ = sum(st.A) / n                           # The gain times nrot as λ → 0.
+            @test maximum(abs.(tlsmprofile(st; λ=1e-8) ./ κ .- c)) < 1e-7
+            # The default λ = 1 is biased, but sharper than the drizzled fold.
+            Yd, = fold(xs, δt, f, n, 0.0, ϕ₀)
+            @test maximum(tlsmprofile(st)) / κ > maximum(Yd) / sum(Yd) * sum(c)
+        end
+
+        @testset "folding in pieces matches a single call" begin
+            f, fd = 337.1, -1e-3
+            Y1, ϕ1 = tlsmfold(z, δt, f, n, 0.5, ϕ₀, fd)
+            st = TLSMState(n)
+            bounds = [0, 1, 1, 999, 54321, length(z)]
+            local ϕ
+            for (lo, hi) ∈ zip(bounds[1:end-1], bounds[2:end])
+                ϕ = tlsm!(st, view(z, lo+1:hi), δt, f, 0.5 + lo * δt, ϕ₀, fd)
+            end
+            @test reldiff(tlsmprofile(st), Y1) < 1e-10  # Float64 piece start times, see BUGS.md #1
+            @test ϕ ≈ ϕ1 atol = 1e-9
+            reset!(st)
+            @test iszero(st.A) && iszero(st.b) && st.nrot == 0 && st.N == 0
+        end
+
+        @testset "negative frequency, wide samples and indices" begin
+            # Folding at -f reverses the phases, so the profile comes out reversed.
+            Yp, = tlsmfold(z, δt, 337.1, n)
+            Ym, = tlsmfold(z, δt, -337.1, n)
+            # Bin k (phases k/n to (k+1)/n) maps to -(k+1)/n to -k/n, which is bin n-1-k.
+            @test reldiff(Ym, reverse(Yp)) < 1e-9
+            # Samples longer than a turn are allowed (PulsarX refuses them).
+            Yw, = tlsmfold(z[1:1000], 1e-2, 150.0, 8)
+            @test all(isfinite, Yw)
+            # Offset profiles and inputs, and Float32 data.
+            so = TLSMState(OffsetVector(zeros(n), -3))
+            tlsm!(so, OffsetVector(z, 100), δt, 337.1)
+            Yo = tlsmprofile(so)
+            @test axes(Yo) == axes(so.b)
+            @test parent(Yo) == Yp
+            Y32, = tlsmfold(Float32.(z), δt, 337.1, n)
+            @test Y32 ≈ Yp rtol = 1e-5
+        end
+
+        @test_throws ArgumentError tlsmprofile(TLSMState(n))
+        @test_throws ArgumentError tlsmprofile(TLSMState(n); λ=0.0)
     end
 
     @testset "negative phase in delta mode" begin
