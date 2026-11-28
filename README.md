@@ -12,7 +12,7 @@
 
 <div align="justify">
 
-This package implements **epoch folding** in pure Julia. Epoch folding is a technique used to determine the periodicity of pulsed emission, as seen from sources like pulsars, magnetars, and others. Quoting from [**Bachetti et a. (2021)**](https://iopscience.iop.org/article/10.3847/1538-4357/abda4a):
+This package implements **epoch folding** in pure Julia. Epoch folding is a technique used to determine the periodicity of pulsed emission, as seen from sources like pulsars, magnetars, and others. Quoting from [**Bachetti et al. (2021)**](https://iopscience.iop.org/article/10.3847/1538-4357/abda4a):
 
 >Let $(t _{j}, X _{j}) \forall j = 1, \dots N$ be pairs of flux measurements $X _{j}$ at times $t _{j}$. If we define $f$ as the candidate, and $\dot f, \ddot f, \dots$ as the frequency derivatives measured at a reference time $t _{\mathrm{ref}}$, we calculate the pulse phase of each $X _{j}$ as:
 >

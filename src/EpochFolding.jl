@@ -10,37 +10,52 @@ mutable struct FoldStatistics
     χᵣ²::Float64
 end
 
-FoldStatistics() = FoldStatistics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+FoldStatistics() = FoldStatistics(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
 function isone(x)
     abs((x) - 1.0) < 1e-12
 end
 
+"""
+    sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
+
+Adds a data sample of size x and phase duration Δϕ to the buffer
+Ybuf of length N. The starting phase is ϕlow, and the running
+total of the amount added to the buffer is in ϕadded (which ranges
+from 0 to 1). It should be set to 0.0 the first time this routine
+is called.
+
+This routine uses the "standard" PRESTO method of "drizzling"
+finite duration samples into as many profile bins as it would
+cover in time. This introduces some amount of correlation between
+the profile bins.  If that is not desirable, try using the delta()
+routine instead, which assumes delta function samples.
+"""
 function sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
     Δξ = 1 / N
     valperϕ = x / Δϕ
+
+    # NOTE: The buffer is always synced in phase with the profile.
+    # We dump and clear it when one full wrap of datas has been
+    # included.
     ξcurr = ϕlow * N
-    while (Δϕ > 1e-12)
-        ξᵢ = floor(Int, ξcurr + 1e-12)
-        δϕ = ((ξᵢ + 1.0) - ξcurr) * Δξ
-        ξᵢ = mod(ξᵢ, N)
-        if (δϕ > Δϕ)
-            δϕ = Δϕ
-        end
-        ϕleft = 1 - ϕadded
+    while (Δϕ > 1e-12)                      # That is, Δϕ ≈ 0.
+        ξᵢ = floor(Int, ξcurr + 1e-12)      # The integer bin number.
+        δϕ = ((ξᵢ + 1.0) - ξcurr) * Δξ      # The amount of phase we get in current bin.
+        ξᵢ = mod(ξᵢ, N)                     # Make sure ξᵢ is not out of bounds. Can happen due to defn.
+        if (δϕ > Δϕ) δϕ = Δϕ end            # All of the sample can go in the current bin.
+        ϕleft = 1 - ϕadded                  # How much phase is left to fill the buffer.
+        # Will we need to dump the buffer?
         fracδϕ = (ϕleft > δϕ) ? δϕ : ϕleft
         Ybuf[ξᵢ+1] += fracδϕ * valperϕ
         ϕadded += fracδϕ
+        # If we need to dump the buffer...
         if isone(ϕadded)
-            for j ∈ eachindex(Y)
-                Y[j] += Ybuf[j]
-            end
-            for j ∈ eachindex(Ybuf)
-                Ybuf[j] = 0.0
-            end
-            fracδϕ = δϕ - ϕleft
-            Ybuf[ξᵢ+1] += fracδϕ * valperϕ
-            ϕadded = fracδϕ
+            for j ∈ eachindex(Y) Y[j] += Ybuf[j] end  # Dump the buffer into the profile array.
+            for j ∈ eachindex(Ybuf) Ybuf[j] = 0.0 end # Reset the buffer with zeroes.
+            fracδϕ = δϕ - ϕleft                       # Get the rest of δϕ...
+            Ybuf[ξᵢ+1] += fracδϕ * valperϕ            # ...and add the rest of the it to the new buffer.
+            ϕadded = fracδϕ                           # Then, correct for the phase added.
         end
         Δϕ -= δϕ
         ξcurr += δϕ * N
@@ -48,7 +63,19 @@ function sprinkle(Y, Ybuf, N, ϕlow, Δϕ, x, ϕadded)
     ϕadded
 end
 
+"""
+    delta(Y, Ybuf, N, ϕlow, Δϕ, x)
+
+Adds a data sample of size x and phase duration Δϕ to the buffer
+Ybuf of length N. The starting phase is ϕlow.
+
+This routine assumes that the sample is a delta function and so
+will put it at phase ϕlow + 0.5 * Δϕ. The buffer is used to keep
+track of how many samples have been placed in each bin.  This is
+how most other codes fold data.
+"""
 function delta(Y, Ybuf, N, ϕlow, Δϕ, x)
+    # The integer bin number. The mod is necessary due to the 1e-12 factor.
     ξ = (Int(floor((ϕlow + 0.5 * Δϕ) * N + 1e-12)) % N) + 1
     Ybuf[ξ] += 1.0
     Y[ξ] += x
@@ -56,7 +83,7 @@ end
 
 function fold!(
     Y,
-    X;
+    X,
     δt,
     f₀,
     t₀=0.0,
@@ -70,8 +97,6 @@ function fold!(
     stats = FoldStatistics()
     Ybuf = zeros(eltype(Y), n)
 
-    ϕ = 0.0
-    ϕlow = 0.0
     ϕnext = 0.0
     ϕadded = 0.0
 
@@ -117,7 +142,7 @@ function fold!(
 end
 
 function fold(
-    X;
+    X,
     δt,
     f₀,
     n=64,
@@ -128,7 +153,7 @@ function fold(
     standard=true,
 )
     Y = zeros(Float64, n)
-    stats, ϕnext = fold!(Y, X; δt, f₀, t₀, ϕ₀, fd, fdd, standard)
+    stats, ϕnext = fold!(Y, X, δt, f₀, t₀, ϕ₀, fd, fdd, standard)
     Y, stats, ϕnext
 end
 
