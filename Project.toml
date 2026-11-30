@@ -1,7 +1,20 @@
 name = "EpochFolding"
-version = "0.0.1"
 uuid = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
+version = "0.0.1"
 authors = ["Ujjwal Panda <ujjwalpanda97@gmail.com>"]
 
+[deps]
+DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
+
 [compat]
-julia = "1.9"
+DoubleFloats = "1"
+OffsetArrays = "1"
+julia = "1.10"
+
+[extras]
+OffsetArrays = "6fe1bfb0-de20-5000-8ca7-80f57d26f881"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["OffsetArrays", "TOML", "Test"]
