@@ -38,6 +38,12 @@ $$
 
 While the approach described above is the most common way to fold radio data, some software packages like [**`PRESTO`**][presto] use a slightly different approach: they assume that each sample is finite in duration and "drizzle" it over the appropriate pulse phase bins. Both approaches are implemented in this package; in fact, the code for both approaches is almost directly inspired from the code in `PRESTO`, with the occasional change made for Julia. Like `PRESTO`, this code also calculates and returns the statistics associated with the folded profile, including the $\chi^{2}$ statistic ([**Leahy et al. 1983**](https://ui.adsabs.harvard.edu/abs/1983ApJ...272..256L/abstract)). Note that only the basic folding mode of `PRESTO`'s `fold()` is supported: binary delays and on/off pairs (i.e., `flags = 0`) are not implemented.
 
+The package also implements the **Tikhonov-regularised least-squares (TLSM)** folding of [**`PulsarX`**][pulsarx] ([**Men et al. 2023**](https://www.aanda.org/articles/aa/full_html/2023/11/aa47356-23/aa47356-23.html)). It models each sample as the integral of the profile over the pulse phase that the sample sweeps, $x _{i} = \sum _{k} W _{ik} c _{k}$, where $W _{ik}$ is the overlap (in bins) between sample $i$ and bin $k$. It then solves for the profile with ridge regularisation:
+
+$$c = g \left(\frac{W^{T} W}{n _{\mathrm{rot}}} + \lambda I\right)^{-1} W^{T} x,$$
+
+where $n _{\mathrm{rot}}$ is the number of turns folded, and the gain $g$ keeps the profile on the same scale as $W^{T} x$, the ordinary drizzled fold. Ordinary folding smears the profile by the width of a sample; this undoes that smearing. It helps most when a sample spans about one profile bin or more, as for millisecond pulsars with coarse sampling. Use `tlsmfold` for a single call, or `tlsm!` and `tlsmprofile` to fold in pieces or in sub-integrations. `λ = 1` is `PulsarX`'s choice. A smaller value gives a sharper but noisier profile. The implementation is tested against `PulsarX`'s `psrfold_tim --render`.
+
 Here is an example of using `EpochFolding.jl` to fold data for the pulsar B1929+10:
 
 ![B1929+10, folded via EpochFolding.jl](./assets/example.png)
@@ -54,6 +60,7 @@ in the Julia REPL.
 
 [gitmoji]: https://gitmoji.dev
 [presto]: https://github.com/scottransom/presto
+[pulsarx]: https://github.com/ypmen/PulsarX
 [stars]: https://img.shields.io/github/stars/astrogewgaw/EpochFolding.jl?style=for-the-badge
 [gitmoji_badge]: https://img.shields.io/badge/gitmoji-%20😜%20😍-FFDD67.svg?style=for-the-badge
 [license]: https://img.shields.io/github/license/astrogewgaw/EpochFolding.jl?style=for-the-badge

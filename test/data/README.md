@@ -67,3 +67,59 @@ profile and all seven `foldstats` fields.
 In delta (`-samples`) mode, the profiles are identical. In drizzle mode, they
 agree to about 1e−11 (relative). The remaining difference comes from PRESTO
 computing sample times in double precision (see `BUGS.md`, #2).
+
+# PulsarX reference (TLSM folding)
+
+The TLSM tests compare the same time series with PulsarX's `psrfold_tim`, in
+its `--render` (TRLSM, Men et al. 2023) and `--presto` modes.
+
+| File | What it is |
+|---|---|
+| `J1643.inf` | A minimal PRESTO `.inf` for `J1643.dat`, which `psrfold_tim` needs. The epoch is nominal (MJD 53010.0). The tests only use time relative to it, because the fold uses `--pepoch` equal to the epoch. |
+| `J1643_pulsarx_reference.toml` | The stored profiles from both archives (`DATA * DAT_SCL + DAT_OFFS`), with the fold parameters. |
+| `make_pulsarx_reference.py` | Extracts `J1643_pulsarx_reference.toml` from the `.ar` files. Needs `astropy`. |
+
+## How it was made
+
+PulsarX `0ec4cb93d4adc03ae129a321e9e24bdc28cb29c4` was built against XLibs
+`2d4e928cf966d879d2276c073b111e58c63ae162`, PlotX
+`4380dbbec91d5bed8a209da88ca4a22f9b1fddb3` and erfa (`master`), all with GCC 16.
+The build used the stock configure flags (`-O3 -mavx2 -mfma -fopenmp`), except
+`-std=c++17` instead of `-std=c++11`, which current Boost requires.
+
+```bash
+for mode in render presto; do
+    psrfold_tim --$mode --nosearch --noplot \
+        --template PulsarX/include/template/meerkat_fold.template \
+        -b 64 --nbinplan 0.0001 64 --f0 216.38839119558915 --f1 0 \
+        --pepoch 53010 -L 2 --blocksize 1 -o $mode J1643.dat
+done
+python make_pulsarx_reference.py render_*.ar presto_*.ar 216.38839119558915 1 2 \
+       J1643_pulsarx_reference.toml
+```
+
+`--f0` is the same frequency as in the prepfold reference. With `--f1 0`,
+PulsarX's phase is exact even though it recomputes it only every 1024 samples
+and holds the frequency fixed in between.
+
+## What the test checks
+
+`pulsarx_like` in `runtests.jl` reproduces everything `psrfold_tim` does between
+reading the `.dat` file and writing the archive:
+
+1. It reads blocks of `ceil(1 s / dt) = 13889` samples, with 2 blocks per
+   sub-integration. That gives 9 sub-integrations; the trailing partial block
+   is dropped.
+2. It standardises each block in `Float32` with that block's mean and rms
+   (`DataBuffer::get_mean_rms` and `Equalize::filter`).
+3. It folds with `tlsm!` and solves with `tlsmprofile` (`--render`), or keeps
+   `Wᵀx` (`--presto`).
+4. It applies `GridSearch::normalize`: subtract the mean of the half-profile
+   window with the smallest sum, then divide by the accumulated noise rms.
+   PulsarX's DM, frequency and delay corrections do nothing with `--nosearch`
+   on a single channel.
+
+Both modes agree with PulsarX to about 4e−5 (relative to the peak). That is
+about one Int16 quantisation step of the stored profiles (1/32767). PulsarX
+also works in `Float32` throughout. For comparison, the `--render` and
+`--presto` profiles differ from each other by about 6e−2.
