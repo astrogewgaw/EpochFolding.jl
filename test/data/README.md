@@ -8,6 +8,8 @@ compare the result with PRESTO's `prepfold`.
 | `J1643.dat` | Dedispersed (DM = 62) time series: 262 144 little-endian `Float32` samples, `dt` = 72 µs (≈ 18.9 s). |
 | `J1643_reference.toml` | `prepfold`'s raw profiles and per-sub-integration statistics for `J1643.dat`, in drizzle and `-samples` mode, plus the exact fold parameters. |
 | `make_reference.py` | Extracts `J1643_reference.toml` from the `.pfd` files. |
+| `J1643_stats_reference.toml` | PRESTO's statistics: the significance of the summed J1643 profiles, `chi2_logp`, `chi2_sigma`, `equivalent_gaussian_sigma` and `DOF_corr` on a grid of values, and the H-test of a fixed set of phases. |
+| `make_stats_reference.py` | Computes `J1643_stats_reference.toml` with PRESTO's Python package. |
 
 ## Source
 
@@ -67,6 +69,39 @@ profile and all seven `foldstats` fields.
 In delta (`-samples`) mode, the profiles are identical. In drizzle mode, they
 agree to about 1e−11 (relative). The remaining difference comes from PRESTO
 computing sample times in double precision (see `BUGS.md`, #2).
+
+# Statistics reference
+
+`J1643_stats_reference.toml` was made from the same `.pfd` files, and the
+`.bestprof` files that `prepfold` writes next to them, with PRESTO 6.3.3's
+Python package. Its `src/characteristics.c` (`chi2_logp`, `chi2_sigma`,
+`equivalent_gaussian_sigma` and `z2n`) is unchanged in PRESTO 6.4.0.
+
+```bash
+python make_stats_reference.py drizzle_4.62ms_Cand.pfd samples_4.62ms_Cand.pfd \
+       J1643_stats_reference.toml
+```
+
+For each fold, it records:
+
+- the effective degrees of freedom, reduced χ², log probability and
+  significance of the summed profile, computed with PRESTO's C functions as
+  `prepfold_plot.c` does, and the rounded values that `prepfold` printed in the
+  `.bestprof` file. PRESTO's Python `pfd` class always applies the DOF
+  correction, so it is only used as a cross-check of the drizzled fold;
+- PRESTO's `z2n` of the summed profile for 1 to 8 harmonics. It is half of the
+  Z²ₙ of Bachetti et al. (2021), which this package computes;
+- for the drizzled fold only, the off-pulse reduced χ², averaged over 2000
+  random trials (`estimate_offsignal_redchi2`).
+
+The tests compare `combine`, `redchi`, `foldsigma` and `znbinned` with these
+values. They agree to about 1e−11 in drizzle mode, as the profiles do, and to
+rounding in `-samples` mode. The grid values agree to 1e−10; the remaining
+difference is between GSL and SpecialFunctions.jl. The off-pulse estimate is
+random. It agrees to 1%, and is checked to 5%.
+
+The `.pfd` files regenerated with the commands above, using the minimal
+`J1643.inf` in this directory, reproduce `J1643_reference.toml` exactly.
 
 # PulsarX reference (TLSM folding)
 
