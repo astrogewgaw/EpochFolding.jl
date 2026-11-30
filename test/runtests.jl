@@ -1,6 +1,7 @@
 using EpochFolding
 using EpochFolding: FoldState, FoldStatistics, fold, fold!
 using EpochFolding: TLSMState, reset!, tlsm!, tlsmfold, tlsmprofile
+using EpochFolding: foldcube, foldcube!, tlsmfoldcube, dmdelays
 using EpochFolding: chi2logp, chi2sigma, equivsigma, psigma
 using EpochFolding: multitrialp, logmultitrialp, singletrialp, logsingletrialp
 using EpochFolding: zn, znbinned, znsearch, znprob, znlogprob, zndetlevel, htest, htestbinned, hprob
@@ -263,6 +264,110 @@ end
 
         @test_throws ArgumentError tlsmprofile(TLSMState(n))
         @test_throws ArgumentError tlsmprofile(TLSMState(n); λ=0.0)
+    end
+
+    @testset "Folded cubes" begin
+        dt, f, nbin, npart = ref["dt"], ref["f"], ref["proflen"], ref["npart"]
+        # Read the data again: some testsets above assign to `x`.
+        xj = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
+
+        @testset "matches prepfold's sub-integrations ($mode)" for (mode, standard) ∈
+                (("drizzle", true), ("samples", false))
+            refprofs = permutedims(reduce(hcat, ref[mode]["profs"]))
+            refstats = permutedims(reduce(hcat, ref[mode]["stats"]))
+            Y, stats, ϕ = foldcube(xj, dt, f, nbin, 0.0, ref["phs"], ref["fd"], ref["fdd"], standard; nsub=npart)
+            @test size(Y) == (nbin, 1, npart)
+            @test size(stats) == (1, npart)
+            profs = permutedims(Y[:, 1, :])
+            @test reldiff(profs, refprofs) < (standard ? 1e-10 : 1e-15)
+            @test reduce(vcat, statsvec.(permutedims(stats[1, :]))') ≈ refstats rtol = 1e-9
+            pl, = prepfold_like(xj, ref, standard)
+            @test reldiff(profs, pl) < 1e-10
+        end
+
+        z = randn(Xoshiro(3), 50_001)
+        δt, f, n = 1e-4, 237.3, 32
+
+        @testset "nsub = 1 is fold / tlsmfold" begin
+            for standard ∈ (true, false)
+                Y, s, ϕ = fold(z, δt, f, n, 0.2, 0.1, 1e-3, 0.0, standard)
+                Yc, sc, ϕc = foldcube(z, δt, f, n, 0.2, 0.1, 1e-3, 0.0, standard)
+                @test Yc[:, 1, 1] == Y
+                @test statsvec(sc[1, 1]) == statsvec(s)
+                @test ϕc == [ϕ]
+            end
+            Yt, ϕt = tlsmfold(z, δt, f, n, 0.2, 0.1, 1e-3)
+            Ytc, ϕtc = tlsmfoldcube(z, δt, f, n, 0.2, 0.1, 1e-3)
+            @test Ytc[:, 1, 1] == Yt
+            @test ϕtc == [ϕt]
+        end
+
+        @testset "TLSM sub-integrations" begin
+            nsub = 7
+            Y, ϕ = tlsmfoldcube(z, δt, f, n, 0.2, 0.1; nsub)
+            m = length(z) ÷ nsub
+            for s ∈ 1:nsub
+                Ys, ϕs = tlsmfold(z[(s-1)*m+1:s*m], δt, f, n, 0.2 + EpochFolding.Double64((s - 1) * m) * δt, 0.1)
+                @test reldiff(Y[:, 1, s], Ys) < 1e-12
+                s == nsub && @test ϕ[1] ≈ ϕs atol = 1e-12
+            end
+        end
+
+        @testset "dynamic spectrum at DM = 0" begin
+            D = repeat(permutedims(z), 3)
+            Y1, s1, ϕ1 = foldcube(z, δt, f, n; nsub=4)
+            Y, s, ϕ = foldcube(D, δt, f, n; nsub=4)
+            @test size(Y) == (n, 3, 4)
+            @test all(Y[:, c, :] == Y1[:, 1, :] for c ∈ 1:3)
+            @test ϕ == fill(ϕ1[1], 3)
+            Yt1, = tlsmfoldcube(z, δt, f, n; nsub=4)
+            Yt, = tlsmfoldcube(D, δt, f, n; nsub=4)
+            @test all(Yt[:, c, :] == Yt1[:, 1, :] for c ∈ 1:3)
+        end
+
+        @testset "dispersion delays" begin
+            freqs = [300.0, 333.0, 366.0, 400.0]
+            dm, f, δt, n, ns = 50.0, 1.7, 1e-3, 64, 20_000
+            delays = dmdelays(4, dm, freqs, nothing)
+            @test delays[end] == 0
+            @test delays[1] ≈ EpochFolding.KDM * dm * (1 / 300^2 - 1 / 400^2)
+            # A noise-free, dispersed pulse train, peaking at phase 0.3.
+            pulse(ϕ) = exp(-(mod(ϕ - 0.3 + 0.5, 1) - 0.5)^2 / (2 * 0.02^2))
+            D = [pulse(f * ((k - 0.5) * δt - delays[c])) for c ∈ 1:4, k ∈ 1:ns]
+            peaks(Y) = [argmax(Y[:, c, 1]) for c ∈ 1:size(Y, 2)]
+            for cube ∈ (foldcube, tlsmfoldcube)
+                Y = first(cube(D, δt, f, n; dm, freqs))
+                @test allequal(peaks(Y))
+                @test peaks(Y)[1] == floor(Int, 0.3 * n) + 1
+                @test !allequal(peaks(first(cube(D, δt, f, n))))
+                # Relative to infinite frequency, every channel moves by the same phase.
+                Yinf = first(cube(D, δt, f, n; dm, freqs, fref=Inf))
+                @test allequal(peaks(Yinf))
+            end
+            @test_throws ArgumentError foldcube(D, δt, f, n; dm)
+            @test_throws ArgumentError foldcube(D, δt, f, n; dm, freqs=freqs[1:3])
+            @test_throws ArgumentError tlsmfoldcube(D, δt, f, n; dm, freqs=freqs[1:3])
+        end
+
+        @testset "indices, types and argument checks" begin
+            D = randn(Xoshiro(4), 3, 10_000)
+            Y, s, ϕ = foldcube(D, δt, f, n; nsub=5)
+            Yo, so, ϕo = foldcube(OffsetArray(D, -1, 7), δt, f, n; nsub=5)
+            @test Yo == Y && ϕo == ϕ
+            Yt, = tlsmfoldcube(D, δt, f, n; nsub=5)
+            Yto, = tlsmfoldcube(OffsetArray(D, -1, 7), δt, f, n; nsub=5)
+            @test Yto == Yt
+            Y32, = foldcube(Float32.(D), δt, f, n; nsub=5)
+            @test Y32 ≈ Y rtol = 1e-5
+            Yp = zeros(Float32, n, 3, 5)
+            foldcube!(Yp, D, δt, f)
+            @test Yp ≈ Y rtol = 1e-5
+            @test_throws ArgumentError foldcube!(zeros(n, 2, 5), D, δt, f)
+            @test_throws ArgumentError foldcube(D, δt, f, n; nsub=0)
+            @test_throws ArgumentError foldcube(D, δt, f, n; nsub=10_001)
+            @test_throws ArgumentError tlsmfoldcube(D, δt, f, n; nsub=0)
+            @test_throws ArgumentError foldcube(randn(2, 2, 2), δt, f, n)
+        end
     end
 
     @testset "negative phase in delta mode" begin
