@@ -6,6 +6,7 @@ using EpochFolding: chi2logp, chi2sigma, equivsigma, psigma
 using EpochFolding: multitrialp, logmultitrialp, singletrialp, logsingletrialp
 using EpochFolding: zn, znbinned, znsearch, znprob, znlogprob, zndetlevel, htest, htestbinned, hprob
 using EpochFolding: dofcorr, dofeff, redchi, foldsigma, combine, offpulseredchi
+using EpochFolding: dmsearch, ppdotsearch, searchgrid, dedisperse, subtimes, foldplot, foldplot!
 using Distributions: Chisq, Normal, cquantile, logccdf
 using OffsetArrays
 using Random: Xoshiro
@@ -555,4 +556,138 @@ end
             @test_throws ArgumentError offpulseredchi([ones(4)], FoldStatistics[], 1.0, 1e-3)
         end
     end
+
+    @testset "Search" begin
+        dt, f, nbin, npart = ref["dt"], ref["f"], ref["proflen"], ref["npart"]
+        xj = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
+        Y, stats, = foldcube(xj, dt, f, nbin, 0.0, ref["phs"], ref["fd"], ref["fdd"]; nsub=npart)
+        Ys = eachslice(Y[:, 1, :]; dims=2)
+        P, S = combine(Ys, stats[1, :])
+
+        @testset "combine with delays" begin
+            @test combine(Ys, stats[1, :]; delays=zeros(npart))[1] == P
+            @test combine(Ys, stats[1, :]; delays=fill(nbin, npart))[1] ≈ P
+            # A delay rotates to the right, rounded to whole bins, as in combine_profs.
+            for d ∈ (1, 2.4, -3, 70)
+                Q, = combine(Ys, stats[1, :]; delays=fill(d, npart))
+                @test Q == circshift(P, round(Int, d))
+            end
+            @test combine(OffsetArray.(Ys, -1), stats[1, :]; delays=fill(1, npart))[1] ==
+                  OffsetArray(circshift(P, 1), -1)
+            @test_throws ArgumentError combine(Ys, stats[1, :]; delays=zeros(3))
+        end
+
+        @testset "sub-integration times" begin
+            m = npts ÷ npart
+            @test subtimes(stats, dt) ≈ (0:npart-1) .* m .* dt
+        end
+
+        @testset "J1643: finds prepfold's best period" begin
+            g = searchgrid(stats; f₀=f, δt=dt, nbin)
+            # prepfold searches 257 periods and p-dots for these options.
+            @test length(g.Δfs) == length(g.Δfds) == 4nbin + 1 == 257
+            @test g.dms == [0.0]
+            χ = ppdotsearch(Y, stats, g.Δfs, g.Δfds; f₀=f, δt=dt)
+            mid = 2nbin + 1
+            @test χ[mid, mid] ≈ redchi(S, f, dt)
+            # The same fold without -nosearch (see test/data/README.md) gives, in
+            # its .bestprof, P_topo = 4.62139072066388 ms and
+            # P'_topo = -2.13565985424e-13.
+            i, j = Tuple(argmax(χ))
+            @test 1e3 / (f + g.Δfs[i]) ≈ 4.62139072066388 rtol = 1e-13
+            @test -(ref["fd"] + g.Δfds[j]) / f^2 ≈ -2.13565985424e-13 rtol = 1e-10
+        end
+
+        rng = Xoshiro(5)
+        pulse(ϕ) = exp(-0.5 * ((mod(ϕ, 1) - 0.5) / 0.02)^2)
+
+        @testset "recovers a frequency and derivative offset" begin
+            δt, f, n, ns = 1e-3, 7.3, 32, 2^16
+            T = ns * δt
+            # Drifts of 16 trial steps each, well within the grid.
+            δf, δfd = 0.5 / T, 1 / T^2
+            z = [10pulse(f * t + δfd * t^2 / 2) for t ∈ ((0:ns-1) .+ 0.5) .* δt] .+ randn(rng, ns)
+            Y, s, = foldcube(z, δt, f - δf, n; nsub=32)
+            g = searchgrid(s; f₀=f - δf, δt, nbin=n, pstep=1, pdstep=1)
+            χ = ppdotsearch(Y, s, g.Δfs, g.Δfds; f₀=f - δf, δt)
+            i, j = Tuple(argmax(χ))
+            @test g.Δfs[i] ≈ δf atol = 2.01step(g.Δfs)
+            @test g.Δfds[j] ≈ δfd atol = 2.01step(g.Δfds)
+        end
+
+        @testset "recovers the DM" begin
+            freqs, dm, f, δt, n, ns = range(1400.0, 1200.0; length=16), 30.0, 7.3, 1e-3, 32, 2^15
+            d = dmdelays(16, dm, freqs, nothing)
+            D = [10pulse(f * ((k - 0.5) * δt - dc)) + randn(rng) for dc ∈ d, k ∈ 1:ns]
+            Y, s, = foldcube(D, δt, f, n; nsub=8)
+            g = searchgrid(s; f₀=f, δt, nbin=n, freqs, ndmfact=1, dmstep=1)
+            @test first(g.dms) == 0 && length(g.dms) == 2n + 1
+            χ = dmsearch(Y, s, g.dms; f₀=f, δt, freqs)
+            @test χ[1] ≈ redchi(last(combine(vec(eachslice(Y; dims=(2, 3))), vec(s))), f, δt)
+            # One bin of delay across the band is this much DM.
+            bin = 1 / (f * n) / (EpochFolding.KDM * (1 / 1200^2 - 1 / 1400^2))
+            @test abs(g.dms[argmax(χ)] - dm) ≤ bin / 2 + step(g.dms)
+            # Folded at the true DM, the channels are aligned already.
+            Yd, sd, = foldcube(D, δt, f, n; nsub=8, dm, freqs)
+            P, = dedisperse(Yd, sd, dm; f₀=f, foldeddm=dm, freqs)
+            @test P ≈ dropdims(sum(Yd; dims=2); dims=2)
+            χd = dmsearch(Yd, sd, [0.0, dm]; f₀=f, δt, dm, freqs)
+            @test χd[2] > χd[1]
+            @test ppdotsearch(Yd, sd, [0.0], [0.0]; f₀=f, δt, dm, freqs)[1] ≈ χd[2]
+        end
+    end
+end
+
+# The plotting extension. These are top-level, so that loading CairoMakie takes
+# effect before the plots are drawn.
+@testset "foldplot needs Makie" begin
+    err = try
+        foldplot(zeros(4, 1, 1))
+    catch e
+        e
+    end
+    @test err isa MethodError
+    @test occursin("using CairoMakie", sprint(showerror, err))
+end
+
+using CairoMakie
+
+@testset "Plotting" begin
+    @test !isnothing(Base.get_extension(EpochFolding, :EpochFoldingMakieExt))
+    ref = TOML.parsefile(joinpath(DATA, "J1643_reference.toml"))
+    npts = ref["npart"] * ref["pts_per_part"]
+    x = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
+    dt, f = ref["dt"], ref["f"]
+    Y, stats, = foldcube(x, dt, f, ref["proflen"], 0.0, ref["phs"], ref["fd"], ref["fdd"]; nsub=ref["npart"])
+    dir = mktempdir()
+
+    axes_of(fig) = filter(c -> c isa Axis, fig.content)
+
+    fig = foldplot(Y, stats; f₀=f, δt=dt, fd=ref["fd"], title="PSR J1643-1224")
+    @test fig isa Figure
+    @test length(axes_of(fig)) == 6      # profile, sub-ints, cumulative χ², P, Ṗ, P–Ṗ
+    file = joinpath(dir, "j1643.png")
+    save(file, fig)
+    @test filesize(file) > 0
+
+    @test length(axes_of(foldplot(Y, stats; f₀=f, δt=dt, search=false))) == 3
+
+    # A dynamic spectrum: channels and DM panels too.
+    freqs = range(400.0, 300.0; length=4)
+    D = randn(Xoshiro(6), 4, 20_000)
+    Yd, sd, = foldcube(D, 1e-3, 1.7, 32; nsub=5, dm=10.0, freqs)
+    @test length(axes_of(foldplot(Yd, sd; f₀=1.7, δt=1e-3, dm=10.0, freqs))) == 8
+
+    # No statistics (TLSM): profile panels only.
+    Yt, = tlsmfoldcube(D, 1e-3, 1.7, 32; nsub=5)
+    @test length(axes_of(foldplot(Yt; f₀=1.7, δt=1e-3))) == 3
+
+    # Into part of a larger figure.
+    big = Figure(size=(2000, 900))
+    gl = foldplot!(big[1, 2], Y, stats; f₀=f, δt=dt, search=false)
+    @test gl isa GridLayout
+    save(joinpath(dir, "big.png"), big)
+
+    @test_throws ArgumentError foldplot(Yd, sd[:, 1:2]; f₀=1.7, δt=1e-3)
+    @test_throws ArgumentError foldplot(Yd, sd; f₀=1.7, δt=1e-3, freqs=freqs[1:3])
 end

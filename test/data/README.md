@@ -158,3 +158,16 @@ Both modes agree with PulsarX to about 4e−5 (relative to the peak). That is
 about one Int16 quantisation step of the stored profiles (1/32767). PulsarX
 also works in `Float32` throughout. For comparison, the `--render` and
 `--presto` profiles differ from each other by about 6e−2.
+
+# Search reference
+
+The test of `ppdotsearch` compares its best trial with `prepfold`'s own P–Ṗ
+search of the same data. The fold of step 3 above, without `-nosearch`:
+
+```bash
+prepfold -noxwin -n 64 -npart 16 -p 0.00462132 -fd 1e-8 -phs 0.25 -o srch J1643.dat
+```
+
+searches 257 periods and 257 p-dots, and writes `P_topo = 4.62139072066388` ms
+and `P'_topo = -2.13565985424e-13` to its `.bestprof` file. `searchgrid` gives
+the same grid, and the best trial of `ppdotsearch` matches both values.

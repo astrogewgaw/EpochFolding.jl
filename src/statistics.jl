@@ -633,11 +633,13 @@ function foldsigma(stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool=
 end
 
 """
-    combine(Ys, stats)
+    combine(Ys, stats; delays=nothing)
 
 Sum the profiles `Ys` (such as sub-integrations, each from [`fold!`](@ref)) and
-combine their [`FoldStatistics`](@ref) `stats` as prepfold does. Returns the
-summed profile and its statistics:
+combine their [`FoldStatistics`](@ref) `stats` as prepfold does. With `delays`,
+one per profile, in bins, profile `k` is first rotated to the right by
+`delays[k]` bins, rounded to a whole bin (`combine_profs` in PRESTO). Returns
+the summed profile and its statistics:
 
 - `N` is the total number of samples;
 - `μ` and `σ²` are the averages of the per-profile values (not pooled);
@@ -646,24 +648,32 @@ summed profile and its statistics:
   freedom.
 
 This is PRESTO's `combine_profs` (`src/fold.c`) or `CSS_profs`
-(`src/prepfold_plot.c`) without delays. To use the result with
+(`src/prepfold_plot.c`). To use the result with
 [`redchi`](@ref) or [`foldsigma`](@ref), pass the same `f₀` and `δt`.
 """
-function combine(Ys, stats)
+function combine(Ys, stats; delays=nothing)
     length(Ys) == length(stats) ||
         throw(ArgumentError("need one set of statistics per profile"))
     isempty(Ys) && throw(ArgumentError("no profiles to combine"))
+    isnothing(delays) || length(delays) == length(Ys) ||
+        throw(ArgumentError("need one delay per profile"))
     Y = zeros(Float64, axes(first(Ys)))
+    buf = isnothing(delays) ? nothing : zeros(length(Y))
     s = FoldStatistics()
-    for (Yₖ, sₖ) ∈ zip(Ys, stats)
+    for (k, (Yₖ, sₖ)) ∈ enumerate(zip(Ys, stats))
         axes(Yₖ) == axes(Y) || throw(ArgumentError("the profiles must have the same indices"))
-        Y .+= Yₖ
+        if isnothing(delays)
+            Y .+= Yₖ
+        else
+            addrotated!(buf, Yₖ, delays[begin+k-1])
+        end
         s.N += sₖ.N
         s.μ += sₖ.μ
         s.σ² += sₖ.σ²
         s.μₚ += sₖ.μₚ
         s.σₚ² += sₖ.σₚ²
     end
+    isnothing(buf) || copyto!(Y, buf)
     s.n = length(Y)
     s.μ /= length(stats)
     s.σ² /= length(stats)

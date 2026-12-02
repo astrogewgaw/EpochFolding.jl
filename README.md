@@ -63,6 +63,19 @@ The package also computes the **statistics** of folded profiles and event phases
 
 These are tested against `PRESTO` 6.3.3: `prepfold` and its Python package.
 
+A folded cube can be **searched** as `prepfold` searches it: the profiles are not refolded, but rotated by whole bins and summed, and the reduced $\chi^{2}$ of each trial is computed. `dmsearch` tries a range of DMs, shifting each channel by its residual dispersion delay; `ppdotsearch` tries offsets in frequency and its derivative, shifting each sub-integration by the phase drift they cause. `searchgrid` gives `prepfold`'s default trials (`-npfact`, `-ndmfact`, `-pstep`, `-pdstep` and `-dmstep`), and `combine` takes the `delays` of each profile, as `PRESTO`'s `combine_profs` does.
+
+Finally, `foldplot` **plots** a folded cube as a `prepfold`-style diagnostic page: the profile, the sub-integrations and channels against phase, the cumulative $\chi^{2}$, the significance, and the DM, period and period-derivative searches. It is a [**Makie**][makie] extension, so load a backend first:
+
+```julia
+using EpochFolding, CairoMakie
+Y, stats, = EpochFolding.foldcube(X, δt, f₀, 64; nsub=32, dm, freqs)
+fig = EpochFolding.foldplot(Y, stats; f₀, δt, dm, freqs, title="My pulsar")
+save("fold.png", fig)
+```
+
+`foldplot!` draws the same page into part of an existing figure. Without `stats` (as from `tlsmfoldcube`), only the profile panels are drawn.
+
 Here is an example of using `EpochFolding.jl` to fold data for the pulsar B1929+10:
 
 ![B1929+10, folded via EpochFolding.jl](./assets/example.png)
@@ -80,6 +93,7 @@ in the Julia REPL.
 [gitmoji]: https://gitmoji.dev
 [presto]: https://github.com/scottransom/presto
 [pulsarx]: https://github.com/ypmen/PulsarX
+[makie]: https://docs.makie.org
 [pulsarsearch]: https://github.com/JuliaAstro/PulsarSearch.jl
 [stars]: https://img.shields.io/github/stars/astrogewgaw/EpochFolding.jl?style=for-the-badge
 [gitmoji_badge]: https://img.shields.io/badge/gitmoji-%20😜%20😍-FFDD67.svg?style=for-the-badge
