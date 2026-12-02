@@ -76,9 +76,9 @@ save("fold.png", fig)
 
 `foldplot!` draws the same page into part of an existing figure. Without `stats` (as from `tlsmfoldcube`), only the profile panels are drawn.
 
-Here is an example of using `EpochFolding.jl` to fold data for the pulsar B1929+10:
+Here is PSR J1643−1224, folded and plotted with `EpochFolding.jl`. The data is `GBT_Lband_PSR.fil`, the sample observation of Scott Ransom's [**`PRESTO` search tutorial**](https://www.cv.nrao.edu/~sransom/PRESTO_search_tutorial.pdf): 38 s with the Green Bank Telescope at L band, in 96 channels. The cube is folded at the tutorial's period and DM, searched in DM, period and period derivative, and folded again at the best trial. To make this figure yourself, run `julia --project=examples examples/foldplot.jl` from the root of the repository; it downloads the data (25 MB) to `examples/data/` on the first run.
 
-![B1929+10, folded via EpochFolding.jl](./assets/example.png)
+![PSR J1643−1224, folded and plotted via EpochFolding.jl](./assets/example.png)
 
 Install it by typing and running:
 

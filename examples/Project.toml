@@ -1,0 +1,8 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+Downloads = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
+EpochFolding = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+
+[sources]
+EpochFolding = {path = ".."}
