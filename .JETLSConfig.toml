@@ -1,0 +1,8 @@
+# JETLS cannot fully analyse package extensions yet, and says so with a warning
+# at the top of every file under ext/. Keep the notice, as information.
+[[diagnostic.patterns]]
+pattern = "toplevel/analysis-skipped"
+match_by = "code"
+match_type = "literal"
+severity = "info"
+path = "ext/**/*.jl"

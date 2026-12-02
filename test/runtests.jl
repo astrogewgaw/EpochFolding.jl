@@ -157,7 +157,7 @@ end
         Y = zeros(64)
         state = FoldState(Y)
         bounds = [0, 1, 2, 2, 1000, 77777, 200000, length(x)]  # incl. 1-sample and empty pieces
-        local s, ϕ
+        s, ϕ = state.stats, 0.0
         for (lo, hi) ∈ zip(bounds[1:end-1], bounds[2:end])
             s, ϕ = fold!(Y, state, view(x, lo+1:hi), dt, f, lo * dt, 0.25, ref["fd"], 0.0, standard)
         end
@@ -234,7 +234,7 @@ end
             Y1, ϕ1 = tlsmfold(z, δt, f, n, 0.5, ϕ₀, fd)
             st = TLSMState(n)
             bounds = [0, 1, 1, 999, 54321, length(z)]
-            local ϕ
+            ϕ = 0.0
             for (lo, hi) ∈ zip(bounds[1:end-1], bounds[2:end])
                 ϕ = tlsm!(st, view(z, lo+1:hi), δt, f, 0.5 + lo * δt, ϕ₀, fd)
             end
@@ -268,7 +268,7 @@ end
     end
 
     @testset "Folded cubes" begin
-        dt, f, nbin, npart = ref["dt"], ref["f"], ref["proflen"], ref["npart"]
+        dt, fj, nbin, npart = ref["dt"], ref["f"], ref["proflen"], ref["npart"]
         # Read the data again: some testsets above assign to `x`.
         xj = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
 
@@ -276,7 +276,7 @@ end
                 (("drizzle", true), ("samples", false))
             refprofs = permutedims(reduce(hcat, ref[mode]["profs"]))
             refstats = permutedims(reduce(hcat, ref[mode]["stats"]))
-            Y, stats, ϕ = foldcube(xj, dt, f, nbin, 0.0, ref["phs"], ref["fd"], ref["fdd"], standard; nsub=npart)
+            Y, stats, = foldcube(xj, dt, fj, nbin, 0.0, ref["phs"], ref["fd"], ref["fdd"], standard; nsub=npart)
             @test size(Y) == (nbin, 1, npart)
             @test size(stats) == (1, npart)
             profs = permutedims(Y[:, 1, :])
@@ -316,8 +316,8 @@ end
 
         @testset "dynamic spectrum at DM = 0" begin
             D = repeat(permutedims(z), 3)
-            Y1, s1, ϕ1 = foldcube(z, δt, f, n; nsub=4)
-            Y, s, ϕ = foldcube(D, δt, f, n; nsub=4)
+            Y1, _, ϕ1 = foldcube(z, δt, f, n; nsub=4)
+            Y, _, ϕ = foldcube(D, δt, f, n; nsub=4)
             @test size(Y) == (n, 3, 4)
             @test all(Y[:, c, :] == Y1[:, 1, :] for c ∈ 1:3)
             @test ϕ == fill(ϕ1[1], 3)
@@ -328,6 +328,8 @@ end
 
         @testset "dispersion delays" begin
             freqs = [300.0, 333.0, 366.0, 400.0]
+            # Local, so that the testsets below keep the outer f, δt and n.
+            local f, δt, n
             dm, f, δt, n, ns = 50.0, 1.7, 1e-3, 64, 20_000
             delays = dmdelays(4, dm, freqs, nothing)
             @test delays[end] == 0
@@ -352,8 +354,8 @@ end
 
         @testset "indices, types and argument checks" begin
             D = randn(Xoshiro(4), 3, 10_000)
-            Y, s, ϕ = foldcube(D, δt, f, n; nsub=5)
-            Yo, so, ϕo = foldcube(OffsetArray(D, -1, 7), δt, f, n; nsub=5)
+            Y, _, ϕ = foldcube(D, δt, f, n; nsub=5)
+            Yo, _, ϕo = foldcube(OffsetArray(D, -1, 7), δt, f, n; nsub=5)
             @test Yo == Y && ϕo == ϕ
             Yt, = tlsmfoldcube(D, δt, f, n; nsub=5)
             Yto, = tlsmfoldcube(OffsetArray(D, -1, 7), δt, f, n; nsub=5)
@@ -374,7 +376,7 @@ end
     @testset "negative phase in delta mode" begin
         # A large negative fd makes the frequency, and so the phase, negative.
         x = randn(10_000)
-        Y, s, ϕ = fold(x, 1e-3, 1.0, 32, 0.0, 0.0, -50.0, 0.0, false)
+        Y, _, ϕ = fold(x, 1e-3, 1.0, 32, 0.0, 0.0, -50.0, 0.0, false)
         @test sum(Y) ≈ sum(x)
         @test 0 ≤ ϕ < 1
     end
@@ -602,6 +604,7 @@ end
         pulse(ϕ) = exp(-0.5 * ((mod(ϕ, 1) - 0.5) / 0.02)^2)
 
         @testset "recovers a frequency and derivative offset" begin
+            local f
             δt, f, n, ns = 1e-3, 7.3, 32, 2^16
             T = ns * δt
             # Drifts of 16 trial steps each, well within the grid.
@@ -616,6 +619,7 @@ end
         end
 
         @testset "recovers the DM" begin
+            local f
             freqs, dm, f, δt, n, ns = range(1400.0, 1200.0; length=16), 30.0, 7.3, 1e-3, 32, 2^15
             d = dmdelays(16, dm, freqs, nothing)
             D = [10pulse(f * ((k - 0.5) * δt - dc)) + randn(rng) for dc ∈ d, k ∈ 1:ns]
@@ -641,13 +645,9 @@ end
 # The plotting extension. These are top-level, so that loading CairoMakie takes
 # effect before the plots are drawn.
 @testset "foldplot needs Makie" begin
-    err = try
-        foldplot(zeros(4, 1, 1))
-    catch e
-        e
-    end
-    @test err isa MethodError
-    @test occursin("using CairoMakie", sprint(showerror, err))
+    @test !hasmethod(foldplot, Tuple{Array{Float64,3}})
+    @test occursin("using CairoMakie", sprint(showerror, MethodError(foldplot, (zeros(4, 1, 1),))))
+    @test occursin("using CairoMakie", sprint(showerror, MethodError(foldplot!, (1, zeros(4, 1, 1)))))
 end
 
 using CairoMakie

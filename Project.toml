@@ -16,22 +16,10 @@ Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 EpochFoldingMakieExt = "Makie"
 
 [compat]
-CairoMakie = "0.15"
 DoubleFloats = "1"
-Distributions = "0.25"
 LinearAlgebra = "1"
 Makie = "0.24"
-OffsetArrays = "1"
 Random = "1"
 SpecialFunctions = "2"
 julia = "1.10"
 
-[extras]
-CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
-Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-OffsetArrays = "6fe1bfb0-de20-5000-8ca7-80f57d26f881"
-TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
-Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
-
-[targets]
-test = ["CairoMakie", "Distributions", "OffsetArrays", "TOML", "Test"]

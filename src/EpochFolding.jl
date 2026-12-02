@@ -433,7 +433,7 @@ The channels of `X`: a vector is a single channel, and the rows of an
 """
 channels(X::AbstractVector) = (X,)
 channels(X::AbstractMatrix) = (view(X, c, :) for c ∈ axes(X, 1))
-channels(X) = throw(ArgumentError("the data must be a time series (a vector) or a dynamic spectrum (an nchan × nsamp matrix)"))
+channels(_) = throw(ArgumentError("the data must be a time series (a vector) or a dynamic spectrum (an nchan × nsamp matrix)"))
 
 nchannels(::AbstractVector) = 1
 nchannels(X::AbstractMatrix) = size(X, 1)

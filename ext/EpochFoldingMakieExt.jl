@@ -63,11 +63,8 @@ function EpochFolding.foldplot!(
 
     # The sub-integrations, summed over channels at the folding DM, and the
     # channels, summed over sub-integrations.
-    if hasstats
-        P, S = dedisperse(Y, stats, dm; f₀, foldeddm=dm, freqs, fref)
-    else
-        P, S = dropdims(sum(Y; dims=2); dims=2), nothing
-    end
+    P, S = hasstats ? dedisperse(Y, stats, dm; f₀, foldeddm=dm, freqs, fref) :
+           (dropdims(sum(Y; dims=2); dims=2), nothing)
     F = dropdims(sum(Y; dims=3); dims=3)
     profile = vec(sum(P; dims=2))
     ϕedges = range(0, 2; length=2n + 1)
@@ -91,6 +88,7 @@ function EpochFolding.foldplot!(
         cumχ = [redchi(last(combine(eachcol(view(P, :, 1:k)), view(S, 1:k))), f₀, δt; standard) for k ∈ 1:nsub]
     end
     dmsearched = search && nchan > 1 && !isnothing(freqs)
+    χdm, bestdm = Float64[], dm
     if search
         grid = searchgrid(stats; f₀, δt, nbin=n, dm, freqs)
         dms = something(dms, grid.dms)
@@ -99,8 +97,6 @@ function EpochFolding.foldplot!(
         if dmsearched
             χdm = dmsearch(Y, stats, dms; f₀, δt, dm, freqs, fref, standard)
             bestdm = dms[argmax(χdm)]
-        else
-            bestdm = dm
         end
         χpp = ppdotsearch(Y, stats, Δfs, Δfds; f₀, δt, dm, freqs, fref, atdm=bestdm, standard)
         ib, jb = Tuple(argmax(χpp))
