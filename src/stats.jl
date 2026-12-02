@@ -365,7 +365,7 @@ end
     znbinned(Y, stats::FoldStatistics, n)
 
 The Gaussian Z²ₙ of a profile `Y` made by [`fold!`](@ref) (or
-[`combine`](@ref)), using the expected variance of each bin, `stats.σₚ²`. This
+[`combineprofs`](@ref)), using the expected variance of each bin, `stats.σₚ²`. This
 is `znbinned(Y, n; σ² = stats.σₚ²)`.
 
 This assumes the bins are independent, which is true for a delta-mode fold
@@ -597,7 +597,7 @@ dofeff(n::Integer, f₀::Real, δt::Real; standard::Bool=true) =
 The reduced χ² of a folded profile, as prepfold reports it. This is
 `χ² / dofeff`, where `χ² = Σ(Yᵢ - μₚ)² / σₚ²` and `dofeff` is
 [`dofeff`](@ref). `stats` is the [`FoldStatistics`](@ref) of the profile, from
-[`fold!`](@ref) or [`combine`](@ref). `stats.χᵣ²` uses `n - 1` degrees of
+[`fold!`](@ref) or [`combineprofs`](@ref). `stats.χᵣ²` uses `n - 1` degrees of
 freedom; for a drizzled fold, this corrects it for the correlations between
 bins.
 
@@ -633,7 +633,7 @@ function foldsigma(stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool=
 end
 
 """
-    combine(Ys, stats; delays=nothing)
+    combineprofs(Ys, stats; delays=nothing)
 
 Sum the profiles `Ys` (such as sub-integrations, each from [`fold!`](@ref)) and
 combine their [`FoldStatistics`](@ref) `stats` as prepfold does. With `delays`,
@@ -651,7 +651,7 @@ This is PRESTO's `combine_profs` (`src/fold.c`) or `CSS_profs`
 (`src/prepfold_plot.c`). To use the result with
 [`redchi`](@ref) or [`foldsigma`](@ref), pass the same `f₀` and `δt`.
 """
-function combine(Ys, stats; delays=nothing)
+function combineprofs(Ys, stats; delays=nothing)
     length(Ys) == length(stats) ||
         throw(ArgumentError("need one set of statistics per profile"))
     isempty(Ys) && throw(ArgumentError("no profiles to combine"))

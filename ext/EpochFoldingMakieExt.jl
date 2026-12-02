@@ -1,7 +1,7 @@
 module EpochFoldingMakieExt
 
 using EpochFolding
-using EpochFolding: FoldStatistics, combine, redchi, foldsigma, dedisperse, dmsearch,
+using EpochFolding: FoldStatistics, combineprofs, redchi, foldsigma, dedisperse, dmsearch,
     ppdotsearch, searchgrid, subtimes, duration
 using Makie
 
@@ -83,9 +83,9 @@ function EpochFolding.foldplot!(
 
     # Statistics and searches.
     if hasstats
-        Ssum = last(combine(eachcol(P), S))
+        Ssum = last(combineprofs(eachcol(P), S))
         sig = foldsigma(Ssum, f₀, δt; standard)
-        cumχ = [redchi(last(combine(eachcol(view(P, :, 1:k)), view(S, 1:k))), f₀, δt; standard) for k ∈ 1:nsub]
+        cumχ = [redchi(last(combineprofs(eachcol(view(P, :, 1:k)), view(S, 1:k))), f₀, δt; standard) for k ∈ 1:nsub]
     end
     dmsearched = search && nchan > 1 && !isnothing(freqs)
     χdm, bestdm = Float64[], dm

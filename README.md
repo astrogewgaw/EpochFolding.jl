@@ -51,7 +51,7 @@ The package also computes the **statistics** of folded profiles and event phases
 - **prepfold's significance.**
   - `foldsigma` gives the reduced $\chi^{2}$, the probability that noise produces it, and the equivalent Gaussian significance, computed exactly as `prepfold` does for its `.bestprof` files.
   - Drizzling correlates neighbouring profile bins, so the $\chi^{2}$ has fewer degrees of freedom than $N _{\mathrm{bin}} - 1$. As in `prepfold`, `dofcorr` and `dofeff` correct for this (Bachetti et al. 2021, Appendix E).
-  - `combine` sums sub-integrations and their statistics.
+  - `combineprofs` sums sub-integrations and their statistics.
   - `offpulseredchi` estimates the off-pulse reduced $\chi^{2}$ (`prepfold -fixchi`).
   - `chi2logp`, `chi2sigma` and `equivsigma` are ports of `PRESTO`'s routines for the far tails of these distributions.
 - **The $Z^{2} _{n}$ statistic and the H-test.**
@@ -63,14 +63,14 @@ The package also computes the **statistics** of folded profiles and event phases
 
 These are tested against `PRESTO` 6.3.3: `prepfold` and its Python package.
 
-A folded cube can be **searched** as `prepfold` searches it: the profiles are not refolded, but rotated by whole bins and summed, and the reduced $\chi^{2}$ of each trial is computed. `dmsearch` tries a range of DMs, shifting each channel by its residual dispersion delay; `ppdotsearch` tries offsets in frequency and its derivative, shifting each sub-integration by the phase drift they cause. `searchgrid` gives `prepfold`'s default trials (`-npfact`, `-ndmfact`, `-pstep`, `-pdstep` and `-dmstep`), and `combine` takes the `delays` of each profile, as `PRESTO`'s `combine_profs` does.
+A folded cube can be **searched** as `prepfold` searches it: the profiles are not refolded, but rotated by whole bins and summed, and the reduced $\chi^{2}$ of each trial is computed. `dmsearch` tries a range of DMs, shifting each channel by its residual dispersion delay; `ppdotsearch` tries offsets in frequency and its derivative, shifting each sub-integration by the phase drift they cause. `searchgrid` gives `prepfold`'s default trials (`-npfact`, `-ndmfact`, `-pstep`, `-pdstep` and `-dmstep`), and `combineprofs` takes the `delays` of each profile, as `PRESTO`'s `combine_profs` does.
 
 Finally, `foldplot` **plots** a folded cube as a `prepfold`-style diagnostic page: the profile, the sub-integrations and channels against phase, the cumulative $\chi^{2}$, the significance, and the DM, period and period-derivative searches. It is a [**Makie**][makie] extension, so load a backend first:
 
 ```julia
 using EpochFolding, CairoMakie
-Y, stats, = EpochFolding.foldcube(X, δt, f₀, 64; nsub=32, dm, freqs)
-fig = EpochFolding.foldplot(Y, stats; f₀, δt, dm, freqs, title="My pulsar")
+Y, stats, = foldcube(X, δt, f₀, 64; nsub=32, dm, freqs)
+fig = foldplot(Y, stats; f₀, δt, dm, freqs, title="My pulsar")
 save("fold.png", fig)
 ```
 

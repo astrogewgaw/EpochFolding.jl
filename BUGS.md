@@ -2,7 +2,7 @@
 
 Reference: `src/fold.c` in scottransom/presto (`master`): `add_to_prof`,
 `add_to_prof_sample`, `fold`. This review covers the working-tree version of
-`src/EpochFolding.jl`.
+`src/fold.jl`.
 
 ## Summary
 
@@ -31,7 +31,7 @@ ordinary data.
 
 ## 1. `fold!` cannot fold data in consecutive chunks; stats and χ² are wrong if `Y` is not zero on entry (bug)
 
-`src/EpochFolding.jl`, `fold!`: `stats = FoldStatistics()`,
+`src/fold.jl`, `fold!`: `stats = FoldStatistics()`,
 `Ybuf = zeros(...)` and `ϕadded = 0.0`.
 
 In PRESTO, `fold()` is built to be called again and again on consecutive pieces

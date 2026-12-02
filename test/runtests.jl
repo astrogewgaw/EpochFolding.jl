@@ -1,11 +1,11 @@
 using EpochFolding
 using EpochFolding: FoldState, FoldStatistics, fold, fold!
-using EpochFolding: TLSMState, reset!, tlsm!, tlsmfold, tlsmprofile
+using EpochFolding: TLSMState, tlsmreset!, tlsm!, tlsmfold, tlsmprofile
 using EpochFolding: foldcube, foldcube!, tlsmfoldcube, dmdelays
 using EpochFolding: chi2logp, chi2sigma, equivsigma, psigma
 using EpochFolding: multitrialp, logmultitrialp, singletrialp, logsingletrialp
 using EpochFolding: zn, znbinned, znsearch, znprob, znlogprob, zndetlevel, htest, htestbinned, hprob
-using EpochFolding: dofcorr, dofeff, redchi, foldsigma, combine, offpulseredchi
+using EpochFolding: dofcorr, dofeff, redchi, foldsigma, combineprofs, offpulseredchi
 using EpochFolding: dmsearch, ppdotsearch, searchgrid, dedisperse, subtimes, foldplot, foldplot!
 using Distributions: Chisq, Normal, cquantile, logccdf
 using OffsetArrays
@@ -240,7 +240,7 @@ end
             end
             @test reldiff(tlsmprofile(st), Y1) < 1e-10  # Float64 piece start times, see BUGS.md #1
             @test ϕ ≈ ϕ1 atol = 1e-9
-            reset!(st)
+            tlsmreset!(st)
             @test iszero(st.A) && iszero(st.b) && st.nrot == 0 && st.N == 0
         end
 
@@ -480,7 +480,7 @@ end
             r = sref[mode]
             dt, f = ref["dt"], ref["f"]
             profs, _, parts = prepfold_like(xj, ref, standard)
-            Y, s = combine(eachrow(profs), parts)
+            Y, s = combineprofs(eachrow(profs), parts)
             @test s.N == length(xj)
             @test s.n == ref["proflen"]
             @test Y ≈ vec(sum(profs; dims=1))
@@ -553,8 +553,8 @@ end
             @test_throws ArgumentError znbinned(ones(8), 1; σ²=0.0)
             @test_throws ArgumentError znsearch(Float64[], 1, 1.0, 2.0)
             @test_throws ArgumentError znsearch(ones(5), 1, 1.0, 2.0)
-            @test_throws ArgumentError combine([ones(4)], FoldStatistics[])
-            @test_throws ArgumentError combine([ones(4), ones(5)], [FoldStatistics(), FoldStatistics()])
+            @test_throws ArgumentError combineprofs([ones(4)], FoldStatistics[])
+            @test_throws ArgumentError combineprofs([ones(4), ones(5)], [FoldStatistics(), FoldStatistics()])
             @test_throws ArgumentError offpulseredchi([ones(4)], FoldStatistics[], 1.0, 1e-3)
         end
     end
@@ -564,19 +564,19 @@ end
         xj = Float64.(read!(joinpath(DATA, "J1643.dat"), Vector{Float32}(undef, npts)))
         Y, stats, = foldcube(xj, dt, f, nbin, 0.0, ref["phs"], ref["fd"], ref["fdd"]; nsub=npart)
         Ys = eachslice(Y[:, 1, :]; dims=2)
-        P, S = combine(Ys, stats[1, :])
+        P, S = combineprofs(Ys, stats[1, :])
 
         @testset "combine with delays" begin
-            @test combine(Ys, stats[1, :]; delays=zeros(npart))[1] == P
-            @test combine(Ys, stats[1, :]; delays=fill(nbin, npart))[1] ≈ P
+            @test combineprofs(Ys, stats[1, :]; delays=zeros(npart))[1] == P
+            @test combineprofs(Ys, stats[1, :]; delays=fill(nbin, npart))[1] ≈ P
             # A delay rotates to the right, rounded to whole bins, as in combine_profs.
             for d ∈ (1, 2.4, -3, 70)
-                Q, = combine(Ys, stats[1, :]; delays=fill(d, npart))
+                Q, = combineprofs(Ys, stats[1, :]; delays=fill(d, npart))
                 @test Q == circshift(P, round(Int, d))
             end
-            @test combine(OffsetArray.(Ys, -1), stats[1, :]; delays=fill(1, npart))[1] ==
+            @test combineprofs(OffsetArray.(Ys, -1), stats[1, :]; delays=fill(1, npart))[1] ==
                   OffsetArray(circshift(P, 1), -1)
-            @test_throws ArgumentError combine(Ys, stats[1, :]; delays=zeros(3))
+            @test_throws ArgumentError combineprofs(Ys, stats[1, :]; delays=zeros(3))
         end
 
         @testset "sub-integration times" begin
@@ -627,7 +627,7 @@ end
             g = searchgrid(s; f₀=f, δt, nbin=n, freqs, ndmfact=1, dmstep=1)
             @test first(g.dms) == 0 && length(g.dms) == 2n + 1
             χ = dmsearch(Y, s, g.dms; f₀=f, δt, freqs)
-            @test χ[1] ≈ redchi(last(combine(vec(eachslice(Y; dims=(2, 3))), vec(s))), f, δt)
+            @test χ[1] ≈ redchi(last(combineprofs(vec(eachslice(Y; dims=(2, 3))), vec(s))), f, δt)
             # One bin of delay across the band is this much DM.
             bin = 1 / (f * n) / (EpochFolding.KDM * (1 / 1200^2 - 1 / 1400^2))
             @test abs(g.dms[argmax(χ)] - dm) ≤ bin / 2 + step(g.dms)

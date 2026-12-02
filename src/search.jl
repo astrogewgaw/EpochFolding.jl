@@ -26,7 +26,7 @@ end
 """
     addrotated!(out, Y, delay)
 
-Add the profile `Y`, delayed by `delay` bins as in [`combine`](@ref), to `out`
+Add the profile `Y`, delayed by `delay` bins as in [`combineprofs`](@ref), to `out`
 (with indices `1:n`).
 """
 function addrotated!(out, Y, delay)
@@ -63,7 +63,7 @@ duration(stats::AbstractMatrix{FoldStatistics}, δt) =
 
 The delay of each channel of a cube folded at `foldeddm` but dispersed at `dm`,
 in whole bins of an `n`-bin profile at frequency `f₀`, with the sign that
-[`combine`](@ref) needs to align the channels: the residual dispersion delay
+[`combineprofs`](@ref) needs to align the channels: the residual dispersion delay
 `dmdelays(dm) - dmdelays(foldeddm)`, converted to bins and rounded with
 [`nearestint`](@ref), as in prepfold's `correct_subbands_for_DM`.
 """
@@ -80,8 +80,8 @@ Sum the channels of the folded cube `Y` (`nbin × nchan × nsub`, with the
 statistics `stats` from [`foldcube!`](@ref)) after shifting each by its residual
 dispersion delay at the trial `dm` ([`dmshifts`](@ref)). `foldeddm` is the DM the
 cube was folded at, and `freqs`/`fref` are as in [`foldcube!`](@ref). Returns an
-`nbin × nsub` matrix of profiles and the [`combine`](@ref)d statistics of each
-sub-integration. This is prepfold's `correct_subbands_for_DM`.
+`nbin × nsub` matrix of profiles and the statistics of each sub-integration,
+summed with [`combineprofs`](@ref). This is prepfold's `correct_subbands_for_DM`.
 """
 function dedisperse(Y::AbstractArray{<:Real,3}, stats::AbstractMatrix{FoldStatistics}, dm;
                     f₀, foldeddm=0.0, freqs=nothing, fref=nothing)
@@ -92,7 +92,7 @@ function dedisperse(Y::AbstractArray{<:Real,3}, stats::AbstractMatrix{FoldStatis
     P = zeros(n, nsub)
     S = Vector{FoldStatistics}(undef, nsub)
     for (s, ks) ∈ enumerate(axes(Y, 3))
-        Yₛ, S[s] = combine([view(Y, :, c, ks) for c ∈ axes(Y, 2)], view(stats, :, s); delays)
+        Yₛ, S[s] = combineprofs([view(Y, :, c, ks) for c ∈ axes(Y, 2)], view(stats, :, s); delays)
         P[:, s] .= Yₛ
     end
     P, S
@@ -104,7 +104,7 @@ end
 The reduced χ² of the profiles in the columns of `P` combined with `delays`, for
 the summed profile mean `μₚ` and variance `σₚ²` and `dof` degrees of freedom,
 using `buf` as workspace. With `dof = dofeff(n, f₀, δt)`, this is a faster
-`redchi(last(combine(eachcol(P), stats; delays)), f₀, δt)`.
+`redchi(last(combineprofs(eachcol(P), stats; delays)), f₀, δt)`.
 """
 function shiftedredchi(P, μₚ, σₚ², delays, buf, dof)
     fill!(buf, 0.0)
