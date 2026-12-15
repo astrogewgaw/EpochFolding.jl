@@ -1,4 +1,5 @@
 [deps]
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 EpochFolding = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
@@ -13,6 +14,7 @@ EpochFolding = {path = ".."}
 TimeDomainData = {path = "../../TimeDomainData"}
 
 [compat]
+Aqua = "0.8"
 CairoMakie = "0.15"
 Distributions = "0.25"
 OffsetArrays = "1"

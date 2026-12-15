@@ -38,13 +38,46 @@ $$
 
 While the approach described above is the most common way to fold radio data, some software packages like [**`PRESTO`**][presto] use a slightly different approach: they assume that each sample is finite in duration and "drizzle" it over the appropriate pulse phase bins. Both approaches are implemented in this package; in fact, the code for both approaches is almost directly inspired from the code in `PRESTO`, with the occasional change made for Julia. Like `PRESTO`, this code also calculates and returns the statistics associated with the folded profile, including the $\chi^{2}$ statistic ([**Leahy et al. 1983**](https://ui.adsabs.harvard.edu/abs/1983ApJ...272..256L/abstract)). Note that only the basic folding mode of `PRESTO`'s `fold()` is supported: binary delays and on/off pairs (i.e., `flags = 0`) are not implemented.
 
+Install it by typing and running:
+
+```bash
+] add EpochFolding
+```
+
+in the Julia REPL.
+
+## Usage
+
+```julia
+using EpochFolding
+
+# X: a time series, sampled every δt seconds, folded at the frequency f₀ (Hz).
+Y, stats, ϕ = fold(X, δt, f₀, 64)                             # a 64-bin profile, its statistics, the end phase
+Y, stats, ϕ = fold(X, δt, f₀, 64, 0.0, 0.0, fd, fdd)          # with frequency derivatives
+Y, stats, ϕ = fold(X, δt, f₀, 64, 0.0, 0.0, 0.0, 0.0, false)  # each sample into one bin, not drizzled
+```
+
+`fold!(Y, state, X, …)` folds into an existing profile, with a `FoldState`, so that a long time series can be folded in consecutive pieces. A [**`TimeDomainData.jl`**][tdd] `TimeSeries` is folded with the spin model of a `FoldEphemeris`, or with `f₀` at its start, and gives a `PulseProfile`:
+
+```julia
+using EpochFolding, TimeDomainData
+
+prof, stats, ϕ = fold(ts, f₀; n = 64, fd)
+```
+
+## Tikhonov-regularised folding
+
 The package also implements the **Tikhonov-regularised least-squares (TLSM)** folding of [**`PulsarX`**][pulsarx] ([**Men et al. 2023**](https://www.aanda.org/articles/aa/full_html/2023/11/aa47356-23/aa47356-23.html)). It models each sample as the integral of the profile over the pulse phase that the sample sweeps, $x _{i} = \sum _{k} W _{ik} c _{k}$, where $W _{ik}$ is the overlap (in bins) between sample $i$ and bin $k$. It then solves for the profile with ridge regularisation:
 
 $$c = g \left(\frac{W^{T} W}{n _{\mathrm{rot}}} + \lambda I\right)^{-1} W^{T} x,$$
 
 where $n _{\mathrm{rot}}$ is the number of turns folded, and the gain $g$ keeps the profile on the same scale as $W^{T} x$, the ordinary drizzled fold. Ordinary folding smears the profile by the width of a sample; this undoes that smearing. It helps most when a sample spans about one profile bin or more, as for millisecond pulsars with coarse sampling. Use `tlsmfold` for a single call, or `tlsm!` and `tlsmprofile` to fold in pieces or in sub-integrations. `λ = 1` is `PulsarX`'s choice. A smaller value gives a sharper but noisier profile. The implementation is tested against `PulsarX`'s `psrfold_tim --render`.
 
+## Folded cubes
+
 Both kinds of folding can also produce a **folded cube**: one profile per frequency channel and sub-integration, as `prepfold` and `PulsarX` store them. `foldcube` (or `foldcube!`, into an existing cube) and `tlsmfoldcube` take either a time series (a vector) or a dynamic spectrum (an $N _{\mathrm{chan}} \times N _{\mathrm{samp}}$ matrix, with time along the rows), and return an $N _{\mathrm{bin}} \times N _{\mathrm{chan}} \times N _{\mathrm{sub}}$ cube. The keyword `nsub` splits the data into that many equal sub-integrations; as in `prepfold`, the drizzle buffer carries over from one sub-integration to the next, and each profile gets its own statistics. With `dm` (in pc cm $^{-3}$) and `freqs` (the channel frequencies, in MHz), each channel is shifted by its dispersion delay relative to `fref` (by default the highest frequency).
+
+## Statistics
 
 The package also computes the **statistics** of folded profiles and event phases, as described by [**Bachetti et al. (2021)**](https://iopscience.iop.org/article/10.3847/1538-4357/abda4a). These came from [**`PulsarSearch.jl`**][pulsarsearch] (Matteo Bachetti and contributors), which has been merged into this package.
 
@@ -63,9 +96,13 @@ The package also computes the **statistics** of folded profiles and event phases
 
 These are tested against `PRESTO` 6.3.3: `prepfold` and its Python package.
 
+## Searching folded cubes
+
 A folded cube can be **searched** as `prepfold` searches it: the profiles are not refolded, but rotated by whole bins and summed, and the reduced $\chi^{2}$ of each trial is computed. `dmsearch` tries a range of DMs, shifting each channel by its residual dispersion delay; `ppdotsearch` tries offsets in frequency and its derivative, shifting each sub-integration by the phase drift they cause. `searchgrid` gives `prepfold`'s default trials (`-npfact`, `-ndmfact`, `-pstep`, `-pdstep` and `-dmstep`), and `combineprofs` takes the `delays` of each profile, as `PRESTO`'s `combine_profs` does.
 
-Finally, `foldplot` **plots** a folded cube as a `prepfold`-style diagnostic page: the profile, the sub-integrations and channels against phase, the cumulative $\chi^{2}$, the significance, and the DM, period and period-derivative searches. It is a [**Makie**][makie] extension, so load a backend first:
+## Plotting
+
+`foldplot` **plots** a folded cube as a `prepfold`-style diagnostic page: the profile, the sub-integrations and channels against phase, the cumulative $\chi^{2}$, the significance, and the DM, period and period-derivative searches. It is a [**Makie**][makie] extension, so load a backend first:
 
 ```julia
 using EpochFolding, CairoMakie
@@ -76,22 +113,17 @@ save("fold.png", fig)
 
 `foldplot!` draws the same page into part of an existing figure. Without `stats` (as from `tlsmfoldcube`), only the profile panels are drawn.
 
+## Example
+
 Here is PSR J1643−1224, folded and plotted with `EpochFolding.jl`. The data is `GBT_Lband_PSR.fil`, the sample observation of Scott Ransom's [**`PRESTO` search tutorial**](https://www.cv.nrao.edu/~sransom/PRESTO_search_tutorial.pdf): 38 s with the Green Bank Telescope at L band, in 96 channels. The cube is folded at the tutorial's period and DM, searched in DM, period and period derivative, and folded again at the best trial. To make this figure yourself, run `julia --project=examples examples/foldplot.jl` from the root of the repository; it downloads the data (25 MB) to `examples/data/` on the first run.
 
 ![PSR J1643−1224, folded and plotted via EpochFolding.jl](./assets/example.png)
-
-Install it by typing and running:
-
-```bash
-] add EpochFolding
-```
-
-in the Julia REPL.
 
 </div>
 
 [gitmoji]: https://gitmoji.dev
 [presto]: https://github.com/scottransom/presto
+[tdd]: https://github.com/astrogewgaw/TimeDomainData.jl
 [pulsarx]: https://github.com/ypmen/PulsarX
 [makie]: https://docs.makie.org
 [pulsarsearch]: https://github.com/JuliaAstro/PulsarSearch.jl

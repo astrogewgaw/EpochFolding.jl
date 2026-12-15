@@ -1,6 +1,6 @@
 name = "EpochFolding"
 uuid = "d59dda0b-512f-44d1-9007-ebd7d520ecca"
-version = "0.1.1"
+version = "0.1.0"
 authors = ["Ujjwal Panda <ujjwalpanda97@gmail.com>", "Matteo Bachetti <matteo@matteobachetti.it>"]
 
 [deps]

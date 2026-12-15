@@ -693,3 +693,9 @@ using CairoMakie
 end
 
 include("timedomain.jl")
+
+using Aqua
+
+@testset "Aqua" begin
+    Aqua.test_all(EpochFolding)
+end
