@@ -691,3 +691,5 @@ using CairoMakie
     @test_throws ArgumentError foldplot(Yd, sd[:, 1:2]; f₀=1.7, δt=1e-3)
     @test_throws ArgumentError foldplot(Yd, sd; f₀=1.7, δt=1e-3, freqs=freqs[1:3])
 end
+
+include("timedomain.jl")

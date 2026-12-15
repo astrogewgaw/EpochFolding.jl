@@ -1,5 +1,8 @@
 module EpochFolding
 
+using DoubleFloats: Double64
+using TimeDomainData: DynamicSpectrum, FoldEphemeris, FoldedCube, PulseProfile, TimeDomainData, TimeSeries
+
 # Folding.
 export FoldState, FoldStatistics, fold, fold!
 export TLSMState, tlsm!, tlsmfold, tlsmprofile, tlsmreset!
@@ -21,5 +24,6 @@ include("cube.jl")
 include("stats.jl")
 include("search.jl")
 include("plot.jl")
+include("timedomain.jl")
 
 end
