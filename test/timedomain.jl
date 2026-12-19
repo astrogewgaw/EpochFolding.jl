@@ -1,8 +1,8 @@
 # Explicit imports: CairoMakie, loaded above, also exports `TimeSeries` and `timeseries`.
-using TimeDomainData: DynamicSpectrum, FoldEphemeris, FoldedCube, ObservationInfo, PulseProfile,
+using TimeDomainRadioData: DynamicSpectrum, FoldEphemeris, FoldedCube, ObservationInfo, PulseProfile,
     TimeSeries, dm, ephemeris, freqs, reffreq, sampletime, source, times
 
-@testset "TimeDomainData" begin
+@testset "TimeDomainRadioData" begin
     ref = TOML.parsefile(joinpath(DATA, "J1643_reference.toml"))
     npts = ref["npart"] * ref["pts_per_part"]
     dt, f, nbin = ref["dt"], ref["f"], ref["proflen"]

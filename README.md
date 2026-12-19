@@ -6,6 +6,10 @@
 ![License][license]
 ![GitHub Stars][stars]
 [![Gitmoji Badge][gitmoji_badge]][gitmoji]
+[![CI][ci_badge]][ci]
+[![Coverage][coverage_badge]][coverage]
+[![Code Style: Blue][blue_badge]][blue]
+[![Code Style: Runic][runic_badge]][runic]
 
 <br/>
 </div>
@@ -57,10 +61,10 @@ Y, stats, ϕ = fold(X, δt, f₀, 64, 0.0, 0.0, fd, fdd)          # with frequen
 Y, stats, ϕ = fold(X, δt, f₀, 64, 0.0, 0.0, 0.0, 0.0, false)  # each sample into one bin, not drizzled
 ```
 
-`fold!(Y, state, X, …)` folds into an existing profile, with a `FoldState`, so that a long time series can be folded in consecutive pieces. A [**`TimeDomainData.jl`**][tdd] `TimeSeries` is folded with the spin model of a `FoldEphemeris`, or with `f₀` at its start, and gives a `PulseProfile`:
+`fold!(Y, state, X, …)` folds into an existing profile, with a `FoldState`, so that a long time series can be folded in consecutive pieces. A [**`TimeDomainRadioData.jl`**][tdd] `TimeSeries` is folded with the spin model of a `FoldEphemeris`, or with `f₀` at its start, and gives a `PulseProfile`:
 
 ```julia
-using EpochFolding, TimeDomainData
+using EpochFolding, TimeDomainRadioData
 
 prof, stats, ϕ = fold(ts, f₀; n = 64, fd)
 ```
@@ -123,10 +127,18 @@ Here is PSR J1643−1224, folded and plotted with `EpochFolding.jl`. The data is
 
 [gitmoji]: https://gitmoji.dev
 [presto]: https://github.com/scottransom/presto
-[tdd]: https://github.com/astrogewgaw/TimeDomainData.jl
+[tdd]: https://github.com/astrogewgaw/TimeDomainRadioData.jl
 [pulsarx]: https://github.com/ypmen/PulsarX
 [makie]: https://docs.makie.org
 [pulsarsearch]: https://github.com/JuliaAstro/PulsarSearch.jl
 [stars]: https://img.shields.io/github/stars/astrogewgaw/EpochFolding.jl?style=for-the-badge
 [gitmoji_badge]: https://img.shields.io/badge/gitmoji-%20😜%20😍-FFDD67.svg?style=for-the-badge
 [license]: https://img.shields.io/github/license/astrogewgaw/EpochFolding.jl?style=for-the-badge
+[ci]: https://github.com/astrogewgaw/EpochFolding.jl/actions/workflows/CI.yml
+[ci_badge]: https://img.shields.io/github/actions/workflow/status/astrogewgaw/EpochFolding.jl/CI.yml?branch=main&label=CI&style=for-the-badge
+[coverage]: https://codecov.io/gh/astrogewgaw/EpochFolding.jl
+[coverage_badge]: https://img.shields.io/codecov/c/github/astrogewgaw/EpochFolding.jl?style=for-the-badge
+[blue]: https://github.com/JuliaDiff/BlueStyle
+[blue_badge]: https://img.shields.io/badge/code%20style-blue-4495d1.svg?style=for-the-badge
+[runic]: https://github.com/fredrikekre/Runic.jl
+[runic_badge]: https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black?style=for-the-badge

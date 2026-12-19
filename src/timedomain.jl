@@ -1,11 +1,11 @@
-# Methods on TimeDomainData's containers. A `TimeSeries` or `DynamicSpectrum`
+# Methods on TimeDomainRadioData's containers. A `TimeSeries` or `DynamicSpectrum`
 # carries its sampling time, start time and channel frequencies, and a
 # `FoldEphemeris` the spin model, referenced to its epoch: so `δt`, `t₀`, `f₀`,
 # `fd`, `fdd` and `freqs` need not be passed. The folded results keep the DM,
 # reference frequency and sampling time that the searches on them need. The
 # fold statistics are returned alongside, as for plain arrays.
 
-const TDD = TimeDomainData
+const TDD = TimeDomainRadioData
 
 """
 The start of `x` relative to the epoch of `eph`, in seconds, in extended
