@@ -1,7 +1,16 @@
 module EpochFolding
 
 using DoubleFloats: Double64
-using TimeDomainRadioData: DynamicSpectrum, FoldEphemeris, FoldedCube, PulseProfile, TimeDomainRadioData, TimeSeries
+using LinearAlgebra: Symmetric, cholesky!
+using Random: AbstractRNG, default_rng
+using SpecialFunctions: erfcinv, gamma_inc, gamma_inc_inv
+using TimeDomainRadioData:
+    TimeDomainRadioData,
+    DynamicSpectrum,
+    FoldedCube,
+    FoldEphemeris,
+    PulseProfile,
+    TimeSeries
 
 # Folding.
 export FoldState, FoldStatistics, fold, fold!

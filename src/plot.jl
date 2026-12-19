@@ -1,7 +1,7 @@
 # Plotting: the methods live in the Makie extension (ext/EpochFoldingMakieExt.jl).
 
 """
-    foldplot(Y, stats=nothing; f₀, δt, kwargs...) -> Makie.Figure
+    foldplot(Y, stats = nothing; f₀, δt, kwargs...) -> Makie.Figure
 
 Plot the folded cube `Y` (`nbin × nchan × nsub`, from [`foldcube`](@ref) or
 [`tlsmfoldcube`](@ref)) as a prepfold-style diagnostic page. Needs a Makie
@@ -36,7 +36,7 @@ position.
 function foldplot end
 
 """
-    foldplot!(gp, Y, stats=nothing; f₀, δt, kwargs...) -> Makie.GridLayout
+    foldplot!(gp, Y, stats = nothing; f₀, δt, kwargs...) -> Makie.GridLayout
 
 Draw the page of [`foldplot`](@ref) into `gp`, a `Makie.Figure` or a grid
 position within one (such as `fig[1, 2]`). Takes the same keywords as
@@ -47,8 +47,11 @@ function foldplot! end
 function __init__()
     Base.Experimental.register_error_hint(MethodError) do io, exc, _, _
         if exc.f === foldplot || exc.f === foldplot!
-            print(io, "\nPlotting needs a Makie backend: run `using CairoMakie` (or GLMakie, WGLMakie) first.")
+            print(
+                io,
+                "\nPlotting needs a Makie backend: run `using CairoMakie` (or GLMakie, " *
+                    "WGLMakie) first.",
+            )
         end
     end
 end
-

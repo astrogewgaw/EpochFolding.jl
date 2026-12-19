@@ -32,9 +32,6 @@
 # Reference: Bachetti et al. 2021, ApJ 909, 33, "Extending the Z²ₙ and H
 # Statistics to Generic Pulsed Profiles" (https://doi.org/10.3847/1538-4357/abda4a).
 
-using Random: AbstractRNG, default_rng
-using SpecialFunctions: erfcinv, gamma_inc, gamma_inc_inv
-
 # ---------------------------------------------------------------------------
 # Tail probabilities and Gaussian significance.
 # ---------------------------------------------------------------------------
@@ -53,13 +50,13 @@ function logasymgammainc(a, z)
     newxpart = 1.0
     term = 1.0
     i = 1
-    while abs(newxpart) > 1e-15
+    while abs(newxpart) > 1.0e-15
         term *= (a - i)
         newxpart = term / z^i
         x += newxpart
         i += 1
     end
-    (a - 1.0) * log(z) - z + log(x)
+    return (a - 1.0) * log(z) - z + log(x)
 end
 
 """
@@ -74,10 +71,14 @@ from PRESTO's `log_asymtotic_gamma`.
 function logasymgamma(z)
     x = (z - 0.5) * log(z) - z + 0.91893853320467267  # ½ log(2π)
     y = 1.0 / (z * z)
-    x += (((-5.9523809523809529e-4 * y
-            + 7.9365079365079365079365e-4) * y
-           - 2.7777777777777777777778e-3) * y + 8.3333333333333333333333e-2) / z
-    x
+    x +=
+        (
+        (
+            (-5.9523809523809529e-4 * y + 7.9365079365079365079365e-4) * y -
+                2.7777777777777777777778e-3
+        ) * y + 8.3333333333333333333333e-2
+    ) / z
+    return x
 end
 
 """
@@ -95,7 +96,7 @@ function extendedsigma(logp)
     t = sqrt(-2.0 * logp)
     num = 2.515517 + t * (0.802853 + t * 0.010328)
     denom = 1.0 + t * (1.432788 + t * (0.189269 + t * 0.001308))
-    t - num / denom
+    return t - num / denom
 end
 
 """
@@ -116,8 +117,12 @@ current PRESTO code: the threshold is -600 (not -300), and the result is never
 negative.
 """
 function equivsigma(logp::Real)
-    x = (logp < -600) ? extendedsigma(float(logp)) : sqrt(2.0) * erfcinv(2 * exp(float(logp)))
-    max(x, zero(x))
+    x = if (logp < -600)
+        extendedsigma(float(logp))
+    else
+        sqrt(2.0) * erfcinv(2 * exp(float(logp)))
+    end
+    return max(x, zero(x))
 end
 
 """
@@ -156,7 +161,7 @@ Unlike that version, this uses PRESTO's current thresholds, rather than
 function chi2logp(χ²::Real, dof::Real)
     χ², dof = float(χ²), float(dof)
     χ² <= 0 && return zero(χ²)
-    if χ² > 1200 || (dof > 30 && χ² > 100)
+    return if χ² > 1200 || (dof > 30 && χ² > 100)
         logasymgammainc(dof / 2, χ² / 2) - logasymgamma(dof / 2)
     else
         log(last(gamma_inc(dof / 2, χ² / 2)))
@@ -198,7 +203,7 @@ at `p₁ ntrial < e⁻⁷` (where it is off by up to 5e-4).
 function logmultitrialp(logp₁::Real, ntrial::Real)
     logp₁, n = float(logp₁), float(ntrial)
     (logp₁ + log(n) < BONFERRONI) && return logp₁ + log(n)
-    log(-expm1(n * log1p(-exp(logp₁))))
+    return log(-expm1(n * log1p(-exp(logp₁))))
 end
 
 """
@@ -233,7 +238,7 @@ only below `logpₙ = -30`, rather than -7.
 function logsingletrialp(logpₙ::Real, ntrial::Real)
     logpₙ, n = float(logpₙ), float(ntrial)
     (logpₙ < BONFERRONI) && return logpₙ - log(n)
-    log(-expm1(log1p(-exp(logpₙ)) / n))
+    return log(-expm1(log1p(-exp(logpₙ)) / n))
 end
 
 """
@@ -267,16 +272,16 @@ function harmonicpowers(ϕ, n::Integer)
     n ≥ 1 || throw(ArgumentError("the number of harmonics must be at least 1"))
     C = zeros(n)
     S = zeros(n)
-    for x ∈ ϕ
+    for x in ϕ
         x = Float64(x)
         x -= floor(x)   # Keep 2kx small, so sincospi stays accurate.
-        for k ∈ 1:n
+        for k in 1:n
             s, c = sincospi(2k * x)
             C[k] += c
             S[k] += s
         end
     end
-    C .^ 2 .+ S .^ 2
+    return C .^ 2 .+ S .^ 2
 end
 
 """
@@ -289,16 +294,16 @@ function binnedpowers(Y::AbstractVector, n::Integer)
     n ≥ 1 || throw(ArgumentError("the number of harmonics must be at least 1"))
     nbin = length(Y)
     P = zeros(n)
-    for k ∈ 1:n
+    for k in 1:n
         C = S = 0.0
-        for (i, y) ∈ enumerate(Y)
+        for (i, y) in enumerate(Y)
             s, c = sincospi(2 * mod(k * (i - 1), nbin) / nbin)
             C += y * c
             S += y * s
         end
         P[k] = C^2 + S^2
     end
-    P
+    return P
 end
 
 """
@@ -321,11 +326,11 @@ instead of 0, and does not allocate a copy of the phases.
 function zn(ϕ, n::Integer)
     N = length(ϕ)
     N == 0 && return 0.0
-    2 * sum(harmonicpowers(ϕ, n)) / N
+    return 2 * sum(harmonicpowers(ϕ, n)) / N
 end
 
 """
-    znbinned(Y, n; σ²=nothing)
+    znbinned(Y, n; σ² = nothing)
 
 The Z²ₙ statistic of the binned profile `Y`, summed over the first `n`
 harmonics. Each bin is placed at the phase of its start; Z²ₙ does not depend
@@ -349,9 +354,9 @@ PRESTO powers, which follows a χ²₂ₙ/2 distribution (mean `n`).
 Ported from PulsarSearch.jl (Matteo Bachetti and contributors; `z_n_binned`),
 which only had the Poisson normalisation.
 """
-function znbinned(Y::AbstractVector, n::Integer; σ²=nothing)
+function znbinned(Y::AbstractVector, n::Integer; σ² = nothing)
     P = binnedpowers(Y, n)
-    if σ² === nothing
+    return if σ² === nothing
         total = sum(Y)
         iszero(total) && return 0.0
         2 * sum(P) / total
@@ -379,10 +384,12 @@ Z²₁₂ is about 12 (instead of 24). With a bin spanning eight samples, the me
 are within a few percent of `2n`. Unlike the χ² ([`dofcorr`](@ref)), this is
 not a single factor, so it is not corrected here.
 """
-znbinned(Y::AbstractVector, stats::FoldStatistics, n::Integer) = znbinned(Y, n; σ²=stats.σₚ²)
+function znbinned(Y::AbstractVector, stats::FoldStatistics, n::Integer)
+    return znbinned(Y, n; σ² = stats.σₚ²)
+end
 
 """
-    htest(ϕ; nmax=20)
+    htest(ϕ; nmax = 20)
 
 The H-test statistic of the event phases `ϕ` (in turns) (de Jager, Raubenheimer
 & Swanepoel 1989; de Jager & Büsching 2010; Bachetti et al. 2021, eq. 10):
@@ -393,22 +400,22 @@ It picks the number of harmonics that best describes the pulse shape. Returns
 `(H, m)`, where `m` is that number of harmonics. See [`hprob`](@ref) for its
 probability. This is PRESTO's `Htest_exact` (`presto.events`) without weights.
 """
-function htest(ϕ; nmax::Integer=20)
+function htest(ϕ; nmax::Integer = 20)
     N = length(ϕ)
     N == 0 && return (0.0, 1)
-    hmax(2 .* harmonicpowers(ϕ, nmax) ./ N)
+    return hmax(2 .* harmonicpowers(ϕ, nmax) ./ N)
 end
 
 """
-    htestbinned(Y; nmax=20, σ²=nothing)
+    htestbinned(Y; nmax = 20, σ² = nothing)
 
 The H-test statistic of the binned profile `Y`, built from the binned Z²ₘ of
 [`znbinned`](@ref) (with the same normalisations, set by `σ²`). Returns
 `(H, m)`. Keep `nmax ≤ nbin / 2`.
 """
-function htestbinned(Y::AbstractVector; nmax::Integer=20, σ²=nothing)
+function htestbinned(Y::AbstractVector; nmax::Integer = 20, σ² = nothing)
     P = binnedpowers(Y, nmax)
-    if σ² === nothing
+    return if σ² === nothing
         total = sum(Y)
         iszero(total) && return (0.0, 1)
         hmax(2 .* P ./ total)
@@ -418,20 +425,21 @@ function htestbinned(Y::AbstractVector; nmax::Integer=20, σ²=nothing)
     end
 end
 
-htestbinned(Y::AbstractVector, stats::FoldStatistics; nmax::Integer=20) =
-    htestbinned(Y; nmax, σ²=stats.σₚ²)
+function htestbinned(Y::AbstractVector, stats::FoldStatistics; nmax::Integer = 20)
+    return htestbinned(Y; nmax, σ² = stats.σₚ²)
+end
 
 """H = max(Z²ₘ - 4m + 4), from the per-harmonic contributions to Z²."""
 function hmax(z)
     h, m, Z = -Inf, 1, 0.0
-    for (k, zₖ) ∈ enumerate(z)
+    for (k, zₖ) in enumerate(z)
         Z += zₖ
         hₖ = Z - 4k + 4
         if hₖ > h
             h, m = hₖ, k
         end
     end
-    (h, m)
+    return (h, m)
 end
 
 """
@@ -443,7 +451,7 @@ The probability that noise gives an H-test statistic of at least `H`:
 hprob(H::Real) = exp(-0.4 * H)
 
 """
-    znlogprob(z, n; ntrial=1, nsummed=1)
+    znlogprob(z, n; ntrial = 1, nsummed = 1)
 
 The natural log of the probability that noise gives a Z²ₙ of at least `z`.
 Single-trial, Z²ₙ follows a χ² distribution with 2n degrees of freedom. If `z`
@@ -454,12 +462,12 @@ independent trials with [`logmultitrialp`](@ref).
 Ported from PulsarSearch.jl (Matteo Bachetti and contributors;
 `z2_n_logprobability`).
 """
-function znlogprob(z::Real, n::Integer; ntrial::Real=1, nsummed::Integer=1)
-    logmultitrialp(chi2logp(z * nsummed, 2n * nsummed), ntrial)
+function znlogprob(z::Real, n::Integer; ntrial::Real = 1, nsummed::Integer = 1)
+    return logmultitrialp(chi2logp(z * nsummed, 2n * nsummed), ntrial)
 end
 
 """
-    znprob(z, n; ntrial=1, nsummed=1)
+    znprob(z, n; ntrial = 1, nsummed = 1)
 
 The probability that noise gives a Z²ₙ of at least `z`. See
 [`znlogprob`](@ref) for the arguments. The probability underflows for very
@@ -468,11 +476,12 @@ large `z`, so prefer `znlogprob` there.
 Ported from PulsarSearch.jl (Matteo Bachetti and contributors;
 `z2_n_probability`).
 """
-znprob(z::Real, n::Integer; ntrial::Real=1, nsummed::Integer=1) =
-    exp(znlogprob(z, n; ntrial, nsummed))
+function znprob(z::Real, n::Integer; ntrial::Real = 1, nsummed::Integer = 1)
+    return exp(znlogprob(z, n; ntrial, nsummed))
+end
 
 """
-    zndetlevel(n, ε=0.01; ntrial=1, nsummed=1)
+    zndetlevel(n, ε = 0.01; ntrial = 1, nsummed = 1)
 
 The Z²ₙ detection level: the value that noise exceeds with probability `ε`,
 over `ntrial` independent trials (see [`singletrialp`](@ref)). Set `nsummed` if
@@ -482,14 +491,14 @@ the Z²ₙ values are averages of that many independent ones (Buccheri et al.
 Ported from PulsarSearch.jl (Matteo Bachetti and contributors;
 `z2_n_detection_level`). There `n` defaulted to 2; here it must be given.
 """
-function zndetlevel(n::Integer, ε::Real=0.01; ntrial::Real=1, nsummed::Integer=1)
+function zndetlevel(n::Integer, ε::Real = 0.01; ntrial::Real = 1, nsummed::Integer = 1)
     ε₁ = singletrialp(ε, ntrial)
     dof = 2n * nsummed
-    2 * gamma_inc_inv(dof / 2, 1 - ε₁, ε₁) / nsummed
+    return 2 * gamma_inc_inv(dof / 2, 1 - ε₁, ε₁) / nsummed
 end
 
 """
-    znsearch(t, n, fmin, fmax; oversample=2, nbin=nothing)
+    znsearch(t, n, fmin, fmax; oversample = 2, nbin = nothing)
 
 Compute Z²ₙ for the event times `t` (in seconds) at a grid of trial
 frequencies from `fmin` to `fmax`. The grid step is `1 / (T oversample)`, where
@@ -506,43 +515,49 @@ Ported from PulsarSearch.jl (Matteo Bachetti and contributors; `z_n_search`
 and `z_n_search_hist`). That version multiplied the absolute times by the
 frequency, which loses phase precision for large times.
 """
-function znsearch(t::AbstractVector, n::Integer, fmin::Real, fmax::Real;
-                  oversample::Real=2, nbin::Union{Nothing,Integer}=nothing)
+function znsearch(
+        t::AbstractVector,
+        n::Integer,
+        fmin::Real,
+        fmax::Real;
+        oversample::Real = 2,
+        nbin::Union{Nothing, Integer} = nothing,
+    )
     isempty(t) && throw(ArgumentError("no event times"))
     t₀ = first(t)
-    τ = [Float64(tᵢ - t₀) for tᵢ ∈ t]
+    τ = [Float64(tᵢ - t₀) for tᵢ in t]
     T = maximum(τ) - minimum(τ)
     T > 0 || throw(ArgumentError("the events must span a nonzero time"))
     freqs = fmin:(1 / T / oversample):fmax
     stats = zeros(length(freqs))
     ϕ = similar(τ)
     if nbin === nothing
-        for (i, f) ∈ enumerate(freqs)
+        for (i, f) in enumerate(freqs)
             stats[i] = zn(cyclephases!(ϕ, τ, f), n)
         end
     else
         Y = zeros(nbin)
-        for (i, f) ∈ enumerate(freqs)
+        for (i, f) in enumerate(freqs)
             stats[i] = znbinned(histogram!(Y, cyclephases!(ϕ, τ, f)), n)
         end
     end
-    freqs, stats
+    return freqs, stats
 end
 
 """The phases `τ f` of the times `τ` at frequency `f`, in [0, 1), written to `ϕ`."""
 function cyclephases!(ϕ, τ, f)
     ϕ .= τ .* f
-    ϕ .-= floor.(ϕ)
+    return ϕ .-= floor.(ϕ)
 end
 
 """Overwrite `Y` with the histogram of the phases `ϕ` (in [0, 1)) in `length(Y)` bins."""
 function histogram!(Y::AbstractVector{Float64}, ϕ)
     fill!(Y, 0.0)
     nbin = length(Y)
-    for x ∈ ϕ
-        Y[firstindex(Y)+min(floor(Int, x * nbin), nbin - 1)] += 1
+    for x in ϕ
+        Y[firstindex(Y) + min(floor(Int, x * nbin), nbin - 1)] += 1
     end
-    Y
+    return Y
 end
 
 # ---------------------------------------------------------------------------
@@ -575,7 +590,7 @@ dofcorr(binsamples::Real) = binsamples * 0.96 * (1 + binsamples^1.806)^(-1 / 1.8
 dofcorr(f₀::Real, δt::Real, n::Integer) = dofcorr(1 / (abs(f₀) * n * δt))
 
 """
-    dofeff(n, f₀, δt; standard=true)
+    dofeff(n, f₀, δt; standard = true)
 
 The effective number of degrees of freedom of the χ² of an `n`-bin profile
 folded at frequency `f₀` from samples of length `δt`:
@@ -588,11 +603,12 @@ folded at frequency `f₀` from samples of length `δt`:
 This is prepfold's `dofeff` (`src/prepfold_plot.c`); `-samples` and
 `-events` folds use `n - 1`.
 """
-dofeff(n::Integer, f₀::Real, δt::Real; standard::Bool=true) =
-    standard ? (n - 1) * dofcorr(f₀, δt, n) : float(n - 1)
+function dofeff(n::Integer, f₀::Real, δt::Real; standard::Bool = true)
+    return standard ? (n - 1) * dofcorr(f₀, δt, n) : float(n - 1)
+end
 
 """
-    redchi(stats, f₀, δt; standard=true)
+    redchi(stats, f₀, δt; standard = true)
 
 The reduced χ² of a folded profile, as prepfold reports it. This is
 `χ² / dofeff`, where `χ² = Σ(Yᵢ - μₚ)² / σₚ²` and `dofeff` is
@@ -605,11 +621,12 @@ This is `beststats.redchi` in prepfold's `.bestprof` ("Reduced chi-sqr"), and
 `pfd.calc_redchi2()` in PRESTO's Python package. Neither includes the
 `-fixchi` correction; for that, divide by [`offpulseredchi`](@ref).
 """
-redchi(stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool=true) =
-    stats.χᵣ² * (stats.n - 1) / dofeff(stats.n, f₀, δt; standard)
+function redchi(stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool = true)
+    return stats.χᵣ² * (stats.n - 1) / dofeff(stats.n, f₀, δt; standard)
+end
 
 """
-    foldsigma(stats, f₀, δt; standard=true, fixchi=1.0)
+    foldsigma(stats, f₀, δt; standard = true, fixchi = 1.0)
 
 The significance of a folded profile, computed as prepfold does for its
 `.bestprof` file. Returns a named tuple:
@@ -625,15 +642,17 @@ The significance of a folded profile, computed as prepfold does for its
 prepfold's `-fixchi` option. It rescales the χ² so that the off-pulse reduced
 χ² is 1. Leave it at 1 for prepfold's default.
 """
-function foldsigma(stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool=true, fixchi::Real=1.0)
+function foldsigma(
+        stats::FoldStatistics, f₀::Real, δt::Real; standard::Bool = true, fixchi::Real = 1.0
+    )
     dof = dofeff(stats.n, f₀, δt; standard)
     χᵣ² = redchi(stats, f₀, δt; standard) / fixchi
     logp = chi2logp(χᵣ² * dof, dof)
-    (redchi=χᵣ², dof=dof, logp=logp, sigma=equivsigma(logp))
+    return (redchi = χᵣ², dof = dof, logp = logp, sigma = equivsigma(logp))
 end
 
 """
-    combineprofs(Ys, stats; delays=nothing)
+    combineprofs(Ys, stats; delays = nothing)
 
 Sum the profiles `Ys` (such as sub-integrations, each from [`fold!`](@ref)) and
 combine their [`FoldStatistics`](@ref) `stats` as prepfold does. With `delays`,
@@ -651,21 +670,23 @@ This is PRESTO's `combine_profs` (`src/fold.c`) or `CSS_profs`
 (`src/prepfold_plot.c`). To use the result with
 [`redchi`](@ref) or [`foldsigma`](@ref), pass the same `f₀` and `δt`.
 """
-function combineprofs(Ys, stats; delays=nothing)
+function combineprofs(Ys, stats; delays = nothing)
     length(Ys) == length(stats) ||
         throw(ArgumentError("need one set of statistics per profile"))
     isempty(Ys) && throw(ArgumentError("no profiles to combine"))
-    isnothing(delays) || length(delays) == length(Ys) ||
+    isnothing(delays) ||
+        length(delays) == length(Ys) ||
         throw(ArgumentError("need one delay per profile"))
     Y = zeros(Float64, axes(first(Ys)))
     buf = isnothing(delays) ? nothing : zeros(length(Y))
     s = FoldStatistics()
-    for (k, (Yₖ, sₖ)) ∈ enumerate(zip(Ys, stats))
-        axes(Yₖ) == axes(Y) || throw(ArgumentError("the profiles must have the same indices"))
+    for (k, (Yₖ, sₖ)) in enumerate(zip(Ys, stats))
+        axes(Yₖ) == axes(Y) ||
+            throw(ArgumentError("the profiles must have the same indices"))
         if isnothing(delays)
             Y .+= Yₖ
         else
-            addrotated!(buf, Yₖ, delays[begin+k-1])
+            addrotated!(buf, Yₖ, delays[begin + k - 1])
         end
         s.N += sₖ.N
         s.μ += sₖ.μ
@@ -678,11 +699,11 @@ function combineprofs(Ys, stats; delays=nothing)
     s.μ /= length(stats)
     s.σ² /= length(stats)
     s.χᵣ² = sum(y -> (y - s.μₚ)^2, Y) / s.σₚ² / (s.n - 1)
-    Y, s
+    return Y, s
 end
 
 """
-    offpulseredchi(Ys, stats, f₀, δt; ntrials=50, standard=true, rng=default_rng())
+    offpulseredchi(Ys, stats, f₀, δt; ntrials = 50, standard = true, rng = default_rng())
 
 Estimate the reduced χ² of the "off-pulse" profile. In each of `ntrials`
 trials, every profile in `Ys` (such as the sub-integrations of a fold) is
@@ -699,8 +720,15 @@ returns the inverse (prepfold uses 50 trials), and `estimate_offsignal_redchi2`
 in PRESTO's Python package. The value is random; pass `rng` to make it
 repeatable.
 """
-function offpulseredchi(Ys, stats, f₀::Real, δt::Real; ntrials::Integer=50,
-                        standard::Bool=true, rng::AbstractRNG=default_rng())
+function offpulseredchi(
+        Ys,
+        stats,
+        f₀::Real,
+        δt::Real;
+        ntrials::Integer = 50,
+        standard::Bool = true,
+        rng::AbstractRNG = default_rng(),
+    )
     length(Ys) == length(stats) ||
         throw(ArgumentError("need one set of statistics per profile"))
     isempty(Ys) && throw(ArgumentError("no profiles to combine"))
@@ -710,13 +738,14 @@ function offpulseredchi(Ys, stats, f₀::Real, δt::Real; ntrials::Integer=50,
     σₚ² = sum(s -> s.σₚ², stats)
     Y = zeros(n)
     total = 0.0
-    for _ ∈ 1:ntrials
+    for _ in 1:ntrials
         fill!(Y, 0.0)
-        for Yₖ ∈ Ys
-            length(Yₖ) == n || throw(ArgumentError("the profiles must have the same length"))
-            Y .+= circshift(vec(collect(Yₖ)), -rand(rng, 0:n-1))
+        for Yₖ in Ys
+            length(Yₖ) == n ||
+                throw(ArgumentError("the profiles must have the same length"))
+            Y .+= circshift(vec(collect(Yₖ)), -rand(rng, 0:(n - 1)))
         end
         total += sum(y -> (y - μₚ)^2, Y) / σₚ² / dof
     end
-    total / ntrials
+    return total / ntrials
 end

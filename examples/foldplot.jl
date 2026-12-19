@@ -28,8 +28,9 @@ function fetch()
         @info "Downloading $URL"
         download(URL, FILE)
     end
-    bytes2hex(open(sha256, FILE)) == SHA256 || error("$FILE does not have the expected SHA-256")
-    FILE
+    bytes2hex(open(sha256, FILE)) == SHA256 ||
+        error("$FILE does not have the expected SHA-256")
+    return FILE
 end
 
 """
@@ -38,19 +39,45 @@ Read a SIGPROC filterbank file with 4-bit samples. Returns the header (a
 `k` (from 0) at `fch1 + k foff` MHz.
 """
 function readfil(path)
-    open(path) do io
+    return open(path) do io
         str() = String(read(io, read(io, Int32)))
         str() == "HEADER_START" || error("not a SIGPROC filterbank file")
-        ints = ("telescope_id", "machine_id", "data_type", "nchans", "nbits", "nifs",
-                "nbeams", "ibeam", "barycentric", "pulsarcentric", "nsamples")
-        doubles = ("fch1", "foff", "tsamp", "tstart", "src_raj", "src_dej", "az_start",
-                   "za_start", "refdm", "period")
-        header = Dict{String,Any}()
+        ints = (
+            "telescope_id",
+            "machine_id",
+            "data_type",
+            "nchans",
+            "nbits",
+            "nifs",
+            "nbeams",
+            "ibeam",
+            "barycentric",
+            "pulsarcentric",
+            "nsamples",
+        )
+        doubles = (
+            "fch1",
+            "foff",
+            "tsamp",
+            "tstart",
+            "src_raj",
+            "src_dej",
+            "az_start",
+            "za_start",
+            "refdm",
+            "period",
+        )
+        header = Dict{String, Any}()
         while (key = str()) != "HEADER_END"
-            header[key] = key ∈ ints ? read(io, Int32) :
-                          key ∈ doubles ? read(io, Float64) :
-                          key ∈ ("source_name", "rawdatafile") ? str() :
-                          error("unknown header keyword $key")
+            header[key] = if key ∈ ints
+                read(io, Int32)
+            elseif key ∈ doubles
+                read(io, Float64)
+            elseif key ∈ ("source_name", "rawdatafile")
+                str()
+            else
+                error("unknown header keyword $key")
+            end
         end
         nchan, nbits = header["nchans"], header["nbits"]
         nbits == 4 || error("this reader only handles 4-bit data, not $nbits-bit")
@@ -58,20 +85,20 @@ function readfil(path)
         nsamp = length(raw) * 2 ÷ nchan
         X = Matrix{Float32}(undef, nchan, nsamp)
         # Two samples per byte: the low nibble is the first channel.
-        for (i, b) ∈ enumerate(view(raw, 1:nsamp*nchan÷2))
-            X[2i-1] = b & 0x0f
+        for (i, b) in enumerate(view(raw, 1:(nsamp * nchan ÷ 2)))
+            X[2i - 1] = b & 0x0f
             X[2i] = b >> 4
         end
-        header, X
+        return header, X
     end
 end
 
 header, X = readfil(fetch())
 nchan, nsamp = size(X)
 δt = header["tsamp"]
-freqs = header["fch1"] .+ (0:nchan-1) .* header["foff"]
+freqs = header["fch1"] .+ (0:(nchan - 1)) .* header["foff"]
 # Remove each channel's mean, so the bandpass does not dominate the profiles.
-X .-= sum(X; dims=2) ./ nsamp
+X .-= sum(X; dims = 2) ./ nsamp
 
 # The period and DM from the PRESTO tutorial; nbin and nsub as in prepfold.
 P₀, dm, nbin, nsub = 4.62132e-3, 62.0, 64, 64
@@ -79,15 +106,23 @@ P₀, dm, nbin, nsub = 4.62132e-3, 62.0, 64, 64
 # Fold once, search the cube in DM, period and period derivative as prepfold
 # does, then fold again at the best trial.
 Y, stats, = E.foldcube(X, δt, 1 / P₀, nbin; nsub, dm, freqs)
-g = E.searchgrid(stats; f₀=1 / P₀, δt, nbin, dm, freqs)
-bestdm = g.dms[argmax(E.dmsearch(Y, stats, g.dms; f₀=1 / P₀, δt, dm, freqs))]
-χ = E.ppdotsearch(Y, stats, g.Δfs, g.Δfds; f₀=1 / P₀, δt, dm, freqs, atdm=bestdm)
+g = E.searchgrid(stats; f₀ = 1 / P₀, δt, nbin, dm, freqs)
+bestdm = g.dms[argmax(E.dmsearch(Y, stats, g.dms; f₀ = 1 / P₀, δt, dm, freqs))]
+χ = E.ppdotsearch(Y, stats, g.Δfs, g.Δfds; f₀ = 1 / P₀, δt, dm, freqs, atdm = bestdm)
 i, j = Tuple(argmax(χ))
 f₀, fd, dm = 1 / P₀ + g.Δfs[i], g.Δfds[j], bestdm
-@info "Best trial" P_ms = 1e3 / f₀ fd dm
+@info "Best trial" P_ms = 1.0e3 / f₀ fd dm
 Y, stats, = E.foldcube(X, δt, f₀, nbin, 0.0, 0.0, fd; nsub, dm, freqs)
 
-fig = E.foldplot(Y, stats; f₀, δt, fd, dm, freqs,
-                 title="PSR J1643−1224, GBT L band (PRESTO tutorial data)")
+fig = E.foldplot(
+    Y,
+    stats;
+    f₀,
+    δt,
+    fd,
+    dm,
+    freqs,
+    title = "PSR J1643−1224, GBT L band (PRESTO tutorial data)",
+)
 save(OUT, fig)
 @info "Saved $OUT"

@@ -1,6 +1,3 @@
-using DoubleFloats: Double64
-using LinearAlgebra: Symmetric, cholesky!
-
 """
     TLSMState(n)
     TLSMState(Y)
@@ -18,7 +15,7 @@ The normal equations that [`tlsm!`](@ref) accumulates for an `n`-bin profile
 the next sub-integration. These are `mxWTW` and `vWTd_T` in PulsarX's
 `ArchiveLite::runTRLSM`.
 """
-mutable struct TLSMState{B<:AbstractVector{Float64}}
+mutable struct TLSMState{B <: AbstractVector{Float64}}
     A::Matrix{Float64}
     b::B
     nrot::Float64
@@ -26,7 +23,9 @@ mutable struct TLSMState{B<:AbstractVector{Float64}}
 end
 
 TLSMState(n::Integer) = TLSMState(zeros(n, n), zeros(n), 0.0, 0)
-TLSMState(Y::AbstractVector) = TLSMState(zeros(length(Y), length(Y)), fill!(similar(Y, Float64), 0.0), 0.0, 0)
+function TLSMState(Y::AbstractVector)
+    return TLSMState(zeros(length(Y), length(Y)), fill!(similar(Y, Float64), 0.0), 0.0, 0)
+end
 
 """
     tlsmreset!(state::TLSMState)
@@ -38,7 +37,7 @@ function tlsmreset!(state::TLSMState)
     fill!(state.b, 0.0)
     state.nrot = 0.0
     state.N = 0
-    state
+    return state
 end
 
 """
@@ -64,22 +63,29 @@ function tlsmsample!(A, b, n, ϕlow, Δϕ, x)
     ξhigh = floor(Int, hi * n)
     nξ = ξhigh - ξlow + 1
     @inline weight(l) =
-        nξ == 1 ? Δ * n :
-        l == 0 ? (ξlow + 1) - lo * n :
-        l == nξ - 1 ? hi * n - ξhigh : 1.0
+    if nξ == 1
+        Δ * n
+    elseif l == 0
+        (ξlow + 1) - lo * n
+    elseif l == nξ - 1
+        hi * n - ξhigh
+    else
+        1.0
+    end
     o = firstindex(b)
-    for l ∈ 0:nξ-1
+    for l in 0:(nξ - 1)
         wₗ = weight(l)
         k = mod(ξlow + l, n)
-        b[o+k] += wₗ * x
-        for m ∈ 0:nξ-1
-            A[k+1, mod(ξlow + m, n)+1] += wₗ * weight(m)
+        b[o + k] += wₗ * x
+        for m in 0:(nξ - 1)
+            A[k + 1, mod(ξlow + m, n) + 1] += wₗ * weight(m)
         end
     end
+    return nothing
 end
 
 """
-    tlsm!(state, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0)
+    tlsm!(state, X, δt, f₀, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0)
 
 Add the time series `X` to the normal equations in `state` (a
 [`TLSMState`](@ref)). The arguments mean the same as in [`fold!`](@ref): sample
@@ -88,7 +94,7 @@ Add the time series `X` to the normal equations in `state` (a
 on consecutive pieces of a time series to accumulate them, then solve with
 [`tlsmprofile`](@ref). Returns the cyclic phase at the end of the data.
 """
-function tlsm!(state::TLSMState, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0)
+function tlsm!(state::TLSMState, X, δt, f₀, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0)
     n = length(state.b)
     T = Double64
     f₀ = T(f₀)
@@ -99,7 +105,7 @@ function tlsm!(state::TLSMState, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=
     ϕ₀ = T(ϕ₀)
 
     ϕ = phase(t₀, f₀, fd, fdd, ϕ₀)
-    for (k, i) ∈ enumerate(eachindex(X))
+    for (k, i) in enumerate(eachindex(X))
         ϕnext = phase(t₀ + k * δt, f₀, fd, fdd, ϕ₀)
         Δϕ = Float64(ϕnext - ϕ)
         tlsmsample!(state.A, state.b, n, Float64(cyclic(ϕ)), Δϕ, X[i])
@@ -107,11 +113,11 @@ function tlsm!(state::TLSMState, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=
         ϕ = ϕnext
     end
     state.N += length(X)
-    Float64(cyclic(ϕ))
+    return Float64(cyclic(ϕ))
 end
 
 """
-    tlsmprofile(state; λ=1.0)
+    tlsmprofile(state; λ = 1.0)
 
 Solve the normal equations in `state` (a [`TLSMState`](@ref)) for the profile,
 with Tikhonov (ridge) regularisation of strength `λ`:
@@ -129,33 +135,32 @@ noisier profile.
 Deconvolution only matters when a sample spans about a bin or more. When samples
 are much shorter than a bin, the result is close to `Wᵀx`.
 """
-function tlsmprofile(state::TLSMState; λ=1.0)
+function tlsmprofile(state::TLSMState; λ = 1.0)
     λ > 0 || throw(ArgumentError("λ must be positive"))
     state.nrot > 0 || throw(ArgumentError("no data has been added to the state"))
     n = length(state.b)
     M = state.A ./ state.nrot
     g = sum(M) / n + λ
-    for k ∈ 1:n
+    for k in 1:n
         M[k, k] += λ
     end
     c = cholesky!(Symmetric(M)) \ collect(state.b)
     Y = similar(state.b)
-    for (j, k) ∈ zip(eachindex(Y), 1:n)
+    for (j, k) in zip(eachindex(Y), 1:n)
         Y[j] = g * c[k]
     end
-    Y
+    return Y
 end
 
 """
-    tlsmfold(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0; λ=1.0)
+    tlsmfold(X, δt, f₀, n = 64, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0; λ = 1.0)
 
 Fold the time series `X` into an `n`-bin profile with Tikhonov-regularised least
 squares. Returns the profile and the cyclic phase at the end of the data. See
 [`tlsm!`](@ref) and [`tlsmprofile`](@ref).
 """
-function tlsmfold(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0; λ=1.0)
+function tlsmfold(X, δt, f₀, n = 64, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0; λ = 1.0)
     state = TLSMState(n)
     ϕnext = tlsm!(state, X, δt, f₀, t₀, ϕ₀, fd, fdd)
-    tlsmprofile(state; λ), ϕnext
+    return tlsmprofile(state; λ), ϕnext
 end
-

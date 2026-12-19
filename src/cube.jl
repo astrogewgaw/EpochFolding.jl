@@ -1,5 +1,3 @@
-using DoubleFloats: Double64
-
 """
     channels(X)
 
@@ -7,8 +5,15 @@ The channels of `X`: a vector is a single channel, and the rows of an
 `nchan × nsamp` matrix (a dynamic spectrum) are the channels.
 """
 channels(X::AbstractVector) = (X,)
-channels(X::AbstractMatrix) = (view(X, c, :) for c ∈ axes(X, 1))
-channels(_) = throw(ArgumentError("the data must be a time series (a vector) or a dynamic spectrum (an nchan × nsamp matrix)"))
+channels(X::AbstractMatrix) = (view(X, c, :) for c in axes(X, 1))
+function channels(_)
+    return throw(
+        ArgumentError(
+            "the data must be a time series (a vector) or a dynamic spectrum (an nchan × " *
+                "nsamp matrix)",
+        ),
+    )
+end
 
 nchannels(::AbstractVector) = 1
 nchannels(X::AbstractMatrix) = size(X, 1)
@@ -23,9 +28,13 @@ its indices and the 0-based offset of its first sample.
 """
 function subranges(ax, nsub::Integer)
     ns = length(ax)
-    1 ≤ nsub ≤ ns || throw(ArgumentError("need 1 ≤ nsub ≤ $ns (the number of samples), got $nsub"))
+    1 ≤ nsub ≤ ns || throw(
+        ArgumentError("need 1 ≤ nsub ≤ $ns (the number of samples), got $nsub")
+    )
     m = ns ÷ nsub
-    [(ax[begin+s*m:begin+(s+1)*m-1], s * m) for s ∈ 0:nsub-1]
+    return [
+        (ax[(begin + s * m):(begin + (s + 1) * m - 1)], s * m) for s in 0:(nsub - 1)
+    ]
 end
 
 """The dispersion constant, in s MHz² pc⁻¹ cm³, as used by PRESTO."""
@@ -41,16 +50,22 @@ For `dm = 0` the delays are all zero and `freqs` is not needed.
 """
 function dmdelays(nchan, dm, freqs, fref)
     iszero(dm) && return zeros(nchan)
-    isnothing(freqs) && throw(ArgumentError("a non-zero DM needs the channel frequencies, freqs"))
-    length(freqs) == nchan ||
-        throw(ArgumentError("need one frequency per channel: got $(length(freqs)) for $nchan channels"))
+    isnothing(freqs) &&
+        throw(ArgumentError("a non-zero DM needs the channel frequencies, freqs"))
+    length(freqs) == nchan || throw(
+        ArgumentError(
+            "need one frequency per channel: got $(length(freqs)) for $nchan channels",
+        ),
+    )
     fref = isnothing(fref) ? maximum(freqs) : fref
-    [KDM * dm * (1 / f^2 - 1 / fref^2) for f ∈ freqs]
+    return [KDM * dm * (1 / f^2 - 1 / fref^2) for f in freqs]
 end
 
 """
-    foldcube!(Y, X, δt, f₀, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true;
-              dm=0.0, freqs=nothing, fref=nothing)
+    foldcube!(
+        Y, X, δt, f₀, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0, standard = true;
+        dm = 0.0, freqs = nothing, fref = nothing
+    )
 
 Fold `X` into the cube `Y`, of size `nbin × nchan × nsub`, so that `Y[:, c, s]`
 is the profile of channel `c` in sub-integration `s`. `X` is either a time series
@@ -74,71 +89,89 @@ and the cyclic phase at the end of each channel. Use [`combineprofs`](@ref) to a
 sub-integrations, e.g. `combineprofs(eachslice(view(Y, :, c, :); dims=2), stats[c, :])`.
 """
 function foldcube!(
-    Y::AbstractArray{<:AbstractFloat,3},
-    X,
-    δt,
-    f₀,
-    t₀=0.0,
-    ϕ₀=0.0,
-    fd=0.0,
-    fdd=0.0,
-    standard=true;
-    dm=0.0,
-    freqs=nothing,
-    fref=nothing,
-)
+        Y::AbstractArray{<:AbstractFloat, 3},
+        X,
+        δt,
+        f₀,
+        t₀ = 0.0,
+        ϕ₀ = 0.0,
+        fd = 0.0,
+        fdd = 0.0,
+        standard = true;
+        dm = 0.0,
+        freqs = nothing,
+        fref = nothing,
+    )
     nchan = nchannels(X)
     n, nc, nsub = size(Y)
-    nc == nchan || throw(ArgumentError("the cube has $nc channels, but the data has $nchan"))
+    nc == nchan ||
+        throw(ArgumentError("the cube has $nc channels, but the data has $nchan"))
     parts = subranges(axes(X, ndims(X)), nsub)
     delays = dmdelays(nchan, dm, freqs, fref)
     T = Double64
     stats = Matrix{FoldStatistics}(undef, nchan, nsub)
     ϕnext = zeros(nchan)
-    for (c, (x, delay)) ∈ enumerate(zip(channels(X), delays))
+    for (c, (x, delay)) in enumerate(zip(channels(X), delays))
         state = FoldState(zeros(n))
-        for (s, (r, lo)) ∈ enumerate(parts)
+        for (s, (r, lo)) in enumerate(parts)
             state.stats = FoldStatistics()
             # The start time is kept in extended precision; see BUGS.md #1.
             tstart = T(t₀) + lo * T(δt) - delay
-            _, ϕnext[c] = fold!(view(Y, :, c, s), state, view(x, r), δt, f₀, tstart, ϕ₀, fd, fdd, standard)
+            _, ϕnext[c] = fold!(
+                view(Y, :, c, s),
+                state,
+                view(x, r),
+                δt,
+                f₀,
+                tstart,
+                ϕ₀,
+                fd,
+                fdd,
+                standard,
+            )
             stats[c, s] = state.stats
         end
     end
-    stats, ϕnext
+    return stats, ϕnext
 end
 
 """
-    foldcube(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0, standard=true;
-             nsub=1, dm=0.0, freqs=nothing, fref=nothing)
+    foldcube(
+        X, δt, f₀, n = 64, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0, standard = true;
+        nsub = 1, dm = 0.0, freqs = nothing, fref = nothing
+    )
 
 Fold the time series or dynamic spectrum `X` into a new `n × nchan × nsub` cube.
 Returns the cube, the statistics of each profile and the cyclic phase at the end
 of each channel. See [`foldcube!`](@ref).
 """
 function foldcube(
-    X,
-    δt,
-    f₀,
-    n=64,
-    t₀=0.0,
-    ϕ₀=0.0,
-    fd=0.0,
-    fdd=0.0,
-    standard=true;
-    nsub=1,
-    dm=0.0,
-    freqs=nothing,
-    fref=nothing,
-)
+        X,
+        δt,
+        f₀,
+        n = 64,
+        t₀ = 0.0,
+        ϕ₀ = 0.0,
+        fd = 0.0,
+        fdd = 0.0,
+        standard = true;
+        nsub = 1,
+        dm = 0.0,
+        freqs = nothing,
+        fref = nothing,
+    )
     Y = zeros(Float64, n, nchannels(X), nsub)
-    stats, ϕnext = foldcube!(Y, X, δt, f₀, t₀, ϕ₀, fd, fdd, standard; dm, freqs, fref)
-    Y, stats, ϕnext
+    stats, ϕnext = foldcube!(
+        Y, X, δt, f₀, t₀, ϕ₀, fd, fdd, standard; dm, freqs, fref
+    )
+    return Y, stats, ϕnext
 end
 
 """
-    tlsmfoldcube(X, δt, f₀, n=64, t₀=0.0, ϕ₀=0.0, fd=0.0, fdd=0.0;
-                 λ=1.0, nsub=1, dm=0.0, freqs=nothing, fref=nothing)
+    tlsmfoldcube(
+        X, δt, f₀, n = 64, t₀ = 0.0, ϕ₀ = 0.0, fd = 0.0, fdd = 0.0;
+        λ = 1.0, nsub = 1, dm = 0.0, freqs = nothing, fref = nothing
+    )
 
 Fold the time series or dynamic spectrum `X` into an `n × nchan × nsub` cube with
 Tikhonov-regularised least squares: each profile `Y[:, c, s]` is
@@ -148,20 +181,20 @@ data layout, the sub-integrations and the DM keywords are as in
 channel.
 """
 function tlsmfoldcube(
-    X,
-    δt,
-    f₀,
-    n=64,
-    t₀=0.0,
-    ϕ₀=0.0,
-    fd=0.0,
-    fdd=0.0;
-    λ=1.0,
-    nsub=1,
-    dm=0.0,
-    freqs=nothing,
-    fref=nothing,
-)
+        X,
+        δt,
+        f₀,
+        n = 64,
+        t₀ = 0.0,
+        ϕ₀ = 0.0,
+        fd = 0.0,
+        fdd = 0.0;
+        λ = 1.0,
+        nsub = 1,
+        dm = 0.0,
+        freqs = nothing,
+        fref = nothing,
+    )
     nchan = nchannels(X)
     parts = subranges(axes(X, ndims(X)), nsub)
     delays = dmdelays(nchan, dm, freqs, fref)
@@ -169,14 +202,13 @@ function tlsmfoldcube(
     Y = zeros(Float64, n, nchan, nsub)
     ϕnext = zeros(nchan)
     state = TLSMState(n)
-    for (c, (x, delay)) ∈ enumerate(zip(channels(X), delays))
-        for (s, (r, lo)) ∈ enumerate(parts)
+    for (c, (x, delay)) in enumerate(zip(channels(X), delays))
+        for (s, (r, lo)) in enumerate(parts)
             tlsmreset!(state)
             tstart = T(t₀) + lo * T(δt) - delay
             ϕnext[c] = tlsm!(state, view(x, r), δt, f₀, tstart, ϕ₀, fd, fdd)
             Y[:, c, s] .= tlsmprofile(state; λ)
         end
     end
-    Y, ϕnext
+    return Y, ϕnext
 end
-
